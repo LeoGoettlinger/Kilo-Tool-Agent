@@ -108,9 +108,13 @@ jobs:
             apps/desktop/out/make/**/*.zip
             apps/desktop/out/make/**/RELEASES.json
             apps/desktop/out/make/**/*.exe
+            apps/desktop/out/make/**/*.msi
+            apps/desktop/out/make/**/*.AppImage
+            apps/desktop/out/make/**/*.flatpak
             apps/desktop/out/make/**/*.nupkg
             apps/desktop/out/make/**/RELEASES
             apps/desktop/out/make/**/*.deb
             apps/desktop/out/make/**/*.rpm
           if-no-files-found: error
-          retention-days: 7
+          # Artifacts are downloadable from the Actions run page for a month.
+          retention-days: 30

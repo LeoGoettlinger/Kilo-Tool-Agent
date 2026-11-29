@@ -52,6 +52,7 @@ pnpm dev
 Builds from source are unsigned and don't update themselves.
 
 To learn how the code is organized, start with [CONTEXT.md](CONTEXT.md) and
-[docs/architecture.md](docs/architecture.md). [docs/plugins](docs/plugins/README.md)
+[docs/architecture.md](docs/architecture.md). The built-in [email integration](docs/email-integration.md)
+explains OAuth setup and its current provider support. [docs/plugins](docs/plugins/README.md)
 explains how plugins work, with an [example plugin](examples/hello-plugin), and
 [docs/releases.md](docs/releases.md) covers release tracks, signing, and CI.

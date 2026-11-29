@@ -12,6 +12,7 @@
 		"kilo.core/models": "optional",
 		"kilo.core/external-apps": "optional",
 		"kilo.core/work-style": "optional",
+		"kilo.core/mail-accounts": "optional",
 		"kilo.core/server": "optional"
 	},
 	"permissions": {
@@ -307,6 +308,12 @@
 					"description": "Choose where your models come from.",
 					"category": "kilo.shell/ai",
 					"priority": 90
+				},
+				{
+					"id": "email",
+					"title": "Email",
+					"description": "Connect a mail account and set agent permissions.",
+					"priority": 85
 				},
 				{
 					"id": "external-ai-apps",
