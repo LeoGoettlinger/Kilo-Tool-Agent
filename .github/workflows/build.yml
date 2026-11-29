@@ -165,6 +165,12 @@ jobs:
 
       - name: Make
         shell: bash
+        env:
+          # The CI install is intentionally selective; pnpm's automatic
+          # pre-script dependency verification otherwise resolves every
+          # workspace and hits private E2E-only packages.
+          npm_config_verify_deps_before_run: 'false'
+          PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN: 'false'
         run: |
           set +e
           pnpm run make > "$RUNNER_TEMP/make.log" 2>&1
