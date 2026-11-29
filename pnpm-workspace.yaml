@@ -73,6 +73,8 @@ allowBuilds:
   electron: true
   # Picks the 7-Zip binary for the Windows installer maker.
   electron-winstaller: true
+  # Native PE resource reader used by the WiX MSI maker to extract the app icon.
+  "@bitdisaster/exe-icon-extractor": true
   # Verifies its platform binary.
   esbuild: true
   # 13.x ships prebuilds with `gypfile: false`, so it runs no install script.
