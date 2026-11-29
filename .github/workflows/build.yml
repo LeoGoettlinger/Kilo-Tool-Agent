@@ -125,7 +125,8 @@ jobs:
           sudo apt-get install --yes fakeroot libsecret-1-dev pkg-config rpm flatpak flatpak-builder elfutils squashfs-tools
           flatpak remote-add --if-not-exists --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 
-      - name: Install dependencies
+      - name: Install dependencies for official builds
+        if: github.event_name != 'push'
         shell: bash
         run: |
           set +e
