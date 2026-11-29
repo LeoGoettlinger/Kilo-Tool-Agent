@@ -28,6 +28,9 @@ jobs:
     timeout-minutes: 30
     env:
       NODE_AUTH_TOKEN: ${{ secrets.ANACONDA_PACKAGES_TOKEN }}
+      # The lockfile's supply-chain metadata is checked by the main dependency
+      # gate. This focused workflow only runs the existing lockfile's tests.
+      PNPM_CONFIG_TRUST_LOCKFILE: 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-node-pnpm
