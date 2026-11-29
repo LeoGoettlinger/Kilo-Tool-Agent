@@ -87,7 +87,17 @@ jobs:
           flatpak remote-add --if-not-exists --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        shell: bash
+        run: |
+          set +e
+          pnpm install --frozen-lockfile > "$RUNNER_TEMP/pnpm-install.log" 2>&1
+          status=$?
+          cat "$RUNNER_TEMP/pnpm-install.log"
+          if [[ $status -ne 0 ]]; then
+            summary=$(grep -E 'ERR_PNPM|error:|Failed to|[Ee]rror' "$RUNNER_TEMP/pnpm-install.log" | tail -n 5 | tr '\n' ' ')
+            echo "::error title=pnpm install diagnostic::$summary"
+            exit "$status"
+          fi
 
       - uses: ./.github/actions/cache-electron-rebuild
 
