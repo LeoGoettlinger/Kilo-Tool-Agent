@@ -421,8 +421,23 @@ const config: ForgeConfig = {
 			platforms: ["linux"],
 			config: {
 				options: {
-					...linuxPackageOptions,
-				},
+				...linuxPackageOptions,
+				id: identity.appBundleId,
+				base: "org.electronjs.Electron2.BaseApp",
+				baseVersion: "26.08",
+				runtime: "org.freedesktop.Platform",
+				runtimeVersion: "26.08",
+				sdk: "org.freedesktop.Sdk",
+				finishArgs: [
+					"--share=network",
+					"--share=ipc",
+					"--socket=x11",
+					"--socket=wayland",
+					"--socket=pulseaudio",
+					"--device=dri",
+					"--filesystem=home",
+				],
+			},
 			},
 		},
 		{

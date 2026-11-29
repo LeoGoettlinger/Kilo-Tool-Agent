@@ -1,2 +1,1 @@
 @kilo-desktop/plugin-core
-@kilo-desktop/desktop
