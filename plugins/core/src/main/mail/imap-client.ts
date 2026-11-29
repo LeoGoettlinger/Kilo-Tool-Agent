@@ -22,7 +22,9 @@ export interface ImapMailClientDependencies {
 
 const MAX_SOURCE_BYTES = 1_000_000;
 const MAX_BODY_CHARS = 200_000;
-const asAddress = (address?: { name?: string; address?: string } | null) =>
+const asAddress = (
+	address?: { name?: string | undefined; address?: string | undefined } | null,
+) =>
 	address?.name && address.address
 		? `${address.name} <${address.address}>`
 		: (address?.address ?? "");

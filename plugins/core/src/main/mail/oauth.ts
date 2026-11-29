@@ -8,8 +8,8 @@ const base64url = (value: Buffer) => value.toString("base64url");
 
 export interface OAuthTokens {
 	readonly access_token: string;
-	readonly refresh_token?: string;
-	readonly expires_in?: number;
+	readonly refresh_token?: string | undefined;
+	readonly expires_in?: number | undefined;
 }
 
 function endpoints(
