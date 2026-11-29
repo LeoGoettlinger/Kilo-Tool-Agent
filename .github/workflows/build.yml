@@ -91,14 +91,26 @@ jobs:
         if: github.event_name == 'push'
         env:
           PNPM_CONFIG_TRUST_LOCKFILE: 'true'
-        run: >-
-          pnpm install --frozen-lockfile
-          --filter @kilo-desktop/desktop
-          --filter @kilo-desktop/web
-          --filter @kilo-desktop/plugin-core
-          --filter @kilo-desktop/plugin-environments
-          --filter @kilo-desktop/plugin-notebook
-          --filter @kilo-desktop/plugin-terminal
+        shell: bash
+        run: |
+          set +e
+          pnpm install --frozen-lockfile \
+            --filter @kilo-desktop/desktop \
+            --filter @kilo-desktop/web \
+            --filter @kilo-desktop/plugin-core \
+            --filter @kilo-desktop/plugin-environments \
+            --filter @kilo-desktop/plugin-notebook \
+            --filter @kilo-desktop/plugin-terminal \
+            --filter '!@kilo-desktop/plugin-shell' \
+            --filter '!@kilo-desktop/e2e' \
+            > "$RUNNER_TEMP/pnpm-build-tools.log" 2>&1
+          status=$?
+          cat "$RUNNER_TEMP/pnpm-build-tools.log"
+          if [[ $status -ne 0 ]]; then
+            summary=$(grep -E 'ERR_PNPM|error:|Failed to|[Ee]rror' "$RUNNER_TEMP/pnpm-build-tools.log" | tail -n 5 | tr '\n' ' ')
+            echo "::error title=build tool install diagnostic::$summary"
+            exit "$status"
+          fi
 
       - name: Install Windows MSI maker prerequisites
         if: startsWith(matrix.target, 'windows')
