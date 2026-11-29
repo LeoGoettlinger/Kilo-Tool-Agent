@@ -124,6 +124,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes fakeroot libsecret-1-dev pkg-config rpm flatpak flatpak-builder elfutils squashfs-tools
           flatpak remote-add --if-not-exists --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user --noninteractive --assumeyes flathub \
+            org.freedesktop.Platform//26.08 \
+            org.freedesktop.Sdk//26.08 \
+            org.electronjs.Electron2.BaseApp//26.08
 
       - name: Install dependencies for official builds
         if: github.event_name != 'push'
