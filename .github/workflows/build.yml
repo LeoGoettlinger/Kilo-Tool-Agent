@@ -5,6 +5,14 @@
 name: Build
 
 on:
+  push:
+    branches:
+      - arena/**
+    paths:
+      - '.github/workflows/build.yml'
+      - 'apps/desktop/forge.config.ts'
+      - 'apps/desktop/package.json'
+      - 'pnpm-lock.yaml'
   workflow_dispatch:
     inputs:
       platform:
@@ -32,7 +40,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: ${{ inputs.platform == 'all' && fromJSON('["mac","windows","windows-arm64","linux","linux-arm64"]') || fromJSON(format('["{0}"]', inputs.platform)) }}
+        target: ${{ github.event_name == 'push' && fromJSON('["mac","windows","linux"]') || inputs.platform == 'all' && fromJSON('["mac","windows","windows-arm64","linux","linux-arm64"]') || fromJSON(format('["{0}"]', inputs.platform)) }}
     runs-on: ${{ matrix.target == 'mac' && 'blacksmith-6vcpu-macos-latest' || matrix.target == 'windows' && 'blacksmith-8vcpu-windows-2025' || matrix.target == 'windows-arm64' && 'windows-11-vs2026-arm' || matrix.target == 'linux-arm64' && 'blacksmith-4vcpu-ubuntu-2404-arm' || 'blacksmith-4vcpu-ubuntu-2404' }}
     timeout-minutes: 90
     environment: preview
