@@ -74,6 +74,32 @@ jobs:
         with:
           pnpm-cache: "false"
 
+      - name: Install dependencies for official builds
+        if: github.event_name != 'push'
+        run: pnpm install --frozen-lockfile
+
+      # CI artifact builds do not need any workspace's private E2E-only
+      # GitHub Packages dependency. Install the app's production graph, then
+      # only the build tools for the desktop, web renderer and asset producers.
+      - name: Install production app dependencies for CI artifacts
+        if: github.event_name == 'push'
+        env:
+          PNPM_CONFIG_TRUST_LOCKFILE: 'true'
+        run: pnpm install --frozen-lockfile --filter @kilo-desktop/desktop... --prod
+
+      - name: Install build tools for CI artifacts
+        if: github.event_name == 'push'
+        env:
+          PNPM_CONFIG_TRUST_LOCKFILE: 'true'
+        run: >-
+          pnpm install --frozen-lockfile
+          --filter @kilo-desktop/desktop
+          --filter @kilo-desktop/web
+          --filter @kilo-desktop/plugin-core
+          --filter @kilo-desktop/plugin-environments
+          --filter @kilo-desktop/plugin-notebook
+          --filter @kilo-desktop/plugin-terminal
+
       - name: Install Windows MSI maker prerequisites
         if: startsWith(matrix.target, 'windows')
         shell: pwsh
