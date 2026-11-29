@@ -39,6 +39,8 @@ jobs:
           install-filters-file: .github/workflows/mail-install-filters.txt
       - name: Check core types
         run: pnpm --filter @kilo-desktop/plugin-core check
+      - name: Check desktop types and Forge configuration
+        run: pnpm --filter @kilo-desktop/desktop check
       - name: Run core tests
         run: pnpm --filter @kilo-desktop/plugin-core test
       - name: Validate plugin contracts

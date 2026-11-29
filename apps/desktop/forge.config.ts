@@ -388,6 +388,14 @@ const config: ForgeConfig = {
 			},
 		},
 		{
+			name: "@electron-forge/maker-wix",
+			platforms: ["win32"],
+			config: {
+				language: 1033,
+				manufacturer: "Anaconda, Inc.",
+			},
+		},
+		{
 			name: "@electron-forge/maker-deb",
 			platforms: ["linux"],
 			config: {
@@ -395,6 +403,25 @@ const config: ForgeConfig = {
 					...linuxPackageOptions,
 					maintainer: "Anaconda, Inc.",
 					version: appVersion,
+				},
+			},
+		},
+		{
+			name: "@reforged/maker-appimage",
+			platforms: ["linux"],
+			config: {
+				options: {
+					...linuxPackageOptions,
+					compressor: "xz",
+				},
+			},
+		},
+		{
+			name: "@electron-forge/maker-flatpak",
+			platforms: ["linux"],
+			config: {
+				options: {
+					...linuxPackageOptions,
 				},
 			},
 		},

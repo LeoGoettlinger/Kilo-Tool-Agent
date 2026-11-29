@@ -64,11 +64,17 @@ jobs:
         with:
           pnpm-cache: "false"
 
-      - name: Install maker prerequisites
+      - name: Install Windows MSI maker prerequisites
+        if: startsWith(matrix.target, 'windows')
+        shell: pwsh
+        run: choco install wixtoolset --yes --no-progress
+
+      - name: Install Linux maker prerequisites
         if: startsWith(matrix.target, 'linux')
         run: |
           sudo apt-get update
-          sudo apt-get install --yes fakeroot libsecret-1-dev pkg-config rpm
+          sudo apt-get install --yes fakeroot libsecret-1-dev pkg-config rpm flatpak flatpak-builder elfutils squashfs-tools
+          flatpak remote-add --if-not-exists --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
