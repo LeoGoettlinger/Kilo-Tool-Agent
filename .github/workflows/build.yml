@@ -175,6 +175,7 @@ jobs:
           # workspace and hits private E2E-only packages.
           npm_config_verify_deps_before_run: 'false'
           PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN: 'false'
+          DEBUG: 'electron-installer-flatpak,flatpak-bundler'
         run: |
           set +e
           pnpm run make > "$RUNNER_TEMP/make.log" 2>&1
