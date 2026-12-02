@@ -428,6 +428,10 @@ const config: ForgeConfig = {
 				runtime: "org.freedesktop.Platform",
 				runtimeVersion: "26.08",
 				sdk: "org.freedesktop.Sdk",
+				// flatpak-builder runs module builds inside the Freedesktop SDK
+				// sandbox. Host clang is not visible there; the SDK's GCC compiler
+				// is, while zypak's Makefile otherwise defaults to clang++.
+				extraFlatpakBuilderArgs: ["--env=CXX=g++"],
 				finishArgs: [
 					"--share=network",
 					"--share=ipc",
