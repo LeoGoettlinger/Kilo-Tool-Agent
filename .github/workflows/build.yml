@@ -123,6 +123,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes clang fakeroot libsecret-1-dev pkg-config rpm flatpak flatpak-builder elfutils squashfs-tools
+          echo "CXX=$(command -v clang++)" >> "$GITHUB_ENV"
           flatpak remote-add --if-not-exists --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo
           flatpak install --user --noninteractive --assumeyes flathub \
             org.freedesktop.Platform//26.08 \
