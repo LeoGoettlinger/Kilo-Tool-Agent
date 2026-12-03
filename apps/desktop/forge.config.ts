@@ -428,12 +428,14 @@ const config: ForgeConfig = {
 				runtime: "org.freedesktop.Platform",
 				runtimeVersion: "26.08",
 				sdk: "org.freedesktop.Sdk",
-				// Configure the generated zypak module inside the SDK sandbox; host
-				// environment variables are not forwarded into flatpak-builder.
+				// Electron-installer-flatpak creates the zypak manifest module when
+				// omitted; supplying it here keeps upstream sources while selecting
+				// the GCC compiler available in the SDK build sandbox.
 				modules: [
 					{
 						name: "zypak",
 						"build-options": { env: { CXX: "g++" } },
+						"build-commands": ["make CXX=g++", "make install"],
 						sources: [
 							{
 								type: "git",
