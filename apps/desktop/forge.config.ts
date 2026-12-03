@@ -435,7 +435,11 @@ const config: ForgeConfig = {
 					{
 						name: "zypak",
 						"build-options": { env: { CXX: "g++" } },
-						"build-commands": ["make CXX=g++", "make install"],
+						"build-commands": [
+							"sed -i 's/clang++/g++/g' Makefile",
+							"make CXX=g++",
+							"make install",
+						],
 						sources: [
 							{
 								type: "git",
