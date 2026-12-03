@@ -420,6 +420,28 @@ const config: ForgeConfig = {
 			name: "@electron-forge/maker-flatpak",
 			platforms: ["linux"],
 			config: {
+				// flatpak-maker forwards the entire maker config to the installer,
+				// which reads manifest modules from the top level (not options).
+				...{
+					modules: [
+						{
+							name: "zypak",
+							"build-options": { env: { CXX: "g++" } },
+							"build-commands": [
+								"sed -i 's/clang++/g++/g' Makefile",
+								"make CXX=g++",
+								"make install",
+							],
+							sources: [
+								{
+									type: "git",
+									url: "https://github.com/refi64/zypak",
+									tag: "v2021.02",
+								},
+							],
+						},
+					],
+				},
 				options: {
 				...linuxPackageOptions,
 				id: identity.appBundleId,
@@ -428,27 +450,6 @@ const config: ForgeConfig = {
 				runtime: "org.freedesktop.Platform",
 				runtimeVersion: "26.08",
 				sdk: "org.freedesktop.Sdk",
-				// Electron-installer-flatpak creates the zypak manifest module when
-				// omitted; supplying it here keeps upstream sources while selecting
-				// the GCC compiler available in the SDK build sandbox.
-				modules: [
-					{
-						name: "zypak",
-						"build-options": { env: { CXX: "g++" } },
-						"build-commands": [
-							"sed -i 's/clang++/g++/g' Makefile",
-							"make CXX=g++",
-							"make install",
-						],
-						sources: [
-							{
-								type: "git",
-								url: "https://github.com/refi64/zypak",
-								tag: "v2021.02",
-							},
-						],
-					},
-				],
 				finishArgs: [
 					"--share=network",
 					"--share=ipc",
