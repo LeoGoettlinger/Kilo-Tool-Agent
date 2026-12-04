@@ -430,6 +430,8 @@ const config: ForgeConfig = {
 							"build-options": { env: { CXX: "g++" } },
 							"build-commands": [
 								"sed -i 's/clang++/g++/g' Makefile",
+								"sed -i 's/-Wall -Werror/-Wall -Werror -Wno-error=sign-compare/' Makefile",
+								"sed -i '/#include <sys\\/socket.h>/a #include <optional>' src/base/socket.cc",
 								"make CXX=g++",
 								"make install",
 							],
