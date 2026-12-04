@@ -388,6 +388,14 @@ const config: ForgeConfig = {
 			},
 		},
 		{
+			name: "@electron-forge/maker-wix",
+			platforms: ["win32"],
+			config: {
+				language: 1033,
+				manufacturer: "Anaconda, Inc.",
+			},
+		},
+		{
 			name: "@electron-forge/maker-deb",
 			platforms: ["linux"],
 			config: {
@@ -396,6 +404,65 @@ const config: ForgeConfig = {
 					maintainer: "Anaconda, Inc.",
 					version: appVersion,
 				},
+			},
+		},
+		{
+			name: "@reforged/maker-appimage",
+			platforms: ["linux"],
+			config: {
+				options: {
+					...linuxPackageOptions,
+					compressor: "xz",
+				},
+			},
+		},
+		{
+			name: "@electron-forge/maker-flatpak",
+			platforms: ["linux"],
+			config: {
+				// flatpak-maker forwards the entire maker config to the installer,
+				// which reads manifest modules from the top level (not options).
+				...{
+					modules: [
+						{
+							name: "zypak",
+							// Override the upstream Makefile build system so the patch and
+							// explicit compiler selection below are actually executed.
+							buildsystem: "simple",
+							"build-options": { env: { CXX: "g++" } },
+							"build-commands": [
+								"sed -i 's/clang++/g++/g' Makefile",
+								"make CXX=g++",
+								"make install",
+							],
+							sources: [
+								{
+									type: "git",
+									url: "https://github.com/refi64/zypak",
+									tag: "v2021.02",
+								},
+							],
+						},
+					],
+				},
+				options: {
+				...linuxPackageOptions,
+				id: identity.appBundleId,
+				base: "org.electronjs.Electron2.BaseApp",
+				baseVersion: "26.08",
+				runtime: "org.freedesktop.Platform",
+				runtimeVersion: "26.08",
+				sdk: "org.freedesktop.Sdk",
+				finishArgs: [
+					"--share=network",
+					"--share=ipc",
+					"--socket=x11",
+					"--socket=wayland",
+					"--socket=pulseaudio",
+					"--device=dri",
+					"--filesystem=home",
+				],
+			},
 			},
 		},
 		{
