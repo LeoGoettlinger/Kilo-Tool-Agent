@@ -433,6 +433,7 @@ const config: ForgeConfig = {
 								"sed -i 's/ -Werror//g' Makefile",
 								"sed -i '/#include <sys\\/socket.h>/a #include <optional>' src/base/socket.cc",
 								"sed -i '/#include <vector>/a #include <optional>' src/base/socket.h",
+								"sed -i '/#pragma once/a #include <optional>' src/dbus/bus_readable_message.h",
 								"sed -i 's/data->exit_status != -1/data->exit_status != static_cast<uint32_t>(-1)/' src/preload/host/spawn_strategy/supervisor.cc",
 								"sed -i 's/<< \\*error/<< error->message().value_or(std::string_view{})/' src/preload/host/spawn_strategy/supervisor.cc",
 								"make CXX=g++",
