@@ -6,6 +6,13 @@ import { productionModelsOptions } from "./models/production";
 import { productionTelemetryOptions } from "./telemetry/production";
 import { productionWorkStyleOptions } from "./work-style/production";
 
+export {
+	MailClient,
+	type MailMessage,
+	type MailProvider,
+	type MailClientOptions,
+} from "./mail/client";
+
 export { createCoreMainEntry, type CoreMainOptions } from "./entry";
 
 /** kilo.core's main-process entry, wired to the real Kilo CLI, LaunchDarkly and PostHog. */

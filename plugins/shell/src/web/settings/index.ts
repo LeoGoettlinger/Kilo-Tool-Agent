@@ -3,6 +3,7 @@ import {
 	CpuIcon,
 	InfoIcon,
 	KeyboardIcon,
+	MailIcon,
 	PaletteIcon,
 	ShieldIcon,
 } from "lucide-react";
@@ -19,6 +20,7 @@ import { AiProvidersSettings } from "./AiProvidersSettings";
 import { AppearanceSettings } from "./AppearanceSettings";
 import { PrivacySettings } from "./PrivacySettings";
 import { ShortcutsSettings } from "./ShortcutsSettings";
+import { MailSettings } from "./MailSettings";
 
 export { SettingsLanding, SettingsLayout, SettingsSectionRoute } from "./SettingsLayout";
 export { SettingsSidebar } from "./SettingsSidebar";
@@ -38,5 +40,6 @@ export function activateSettings(sdk: PluginSdk): void {
 	section("account", AccountSettings, CircleUserIcon);
 	section("privacy", PrivacySettings, ShieldIcon);
 	section("ai-providers", AiProvidersSettings, CpuIcon);
+	section("email", MailSettings, MailIcon);
 	sdk.extensions.implement(AboutSection, "support", AboutSupportSection);
 }

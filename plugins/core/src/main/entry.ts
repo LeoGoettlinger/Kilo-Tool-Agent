@@ -6,6 +6,7 @@ import { activateFlags, type FlagsOptions } from "./flags";
 import { activateModels, type ModelsOptions } from "./models/models";
 import { activateTelemetry, type TelemetryOptions } from "./telemetry";
 import { activateWorkStyle, type WorkStyleOptions } from "./work-style";
+import { activateMail } from "./mail/activate";
 
 /** Each area's dependencies, built per activation (real ones in production, fakes in tests). */
 export interface CoreMainOptions {
@@ -27,6 +28,7 @@ export interface CoreMainOptions {
 export function createCoreMainEntry(options: CoreMainOptions): PluginEntry {
 	return definePlugin({
 		async activate(sdk) {
+			activateMail(sdk);
 			activateAccount(sdk, options.account(sdk));
 			await activateAgent(sdk, options.agent(sdk));
 			await activateModels(sdk, options.models(sdk));

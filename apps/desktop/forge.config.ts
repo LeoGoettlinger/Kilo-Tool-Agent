@@ -426,8 +426,6 @@ const config: ForgeConfig = {
 					modules: [
 						{
 							name: "zypak",
-							// Override the upstream Makefile build system so the patch and
-							// explicit compiler selection below are actually executed.
 							buildsystem: "simple",
 							"build-options": { env: { CXX: "g++" } },
 							"build-commands": [

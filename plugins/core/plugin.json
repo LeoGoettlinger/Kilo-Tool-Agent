@@ -3,10 +3,10 @@
 	"id": "kilo.core",
 	"displayName": "Kilo",
 	"version": "1.0.0",
-	"description": "The Kilo server and everything it knows: identity, terms, AI providers and models, chats and tools.",
+	"description": "Kilo's agent runtime, account services, tools and native email integration.",
 	"main": "./src/main/index.ts",
 	"permissions": {
-		"host": ["os", "windows"]
+		"host": ["os", "windows", "keychain"]
 	},
 	"contextKeys": [
 		{
@@ -72,6 +72,11 @@
 			"id": "work-style",
 			"home": "main",
 			"description": "The work style: permission rules written to the user's global Kilo config."
+		},
+		{
+			"id": "mail-accounts",
+			"home": "main",
+			"description": "Authorized email account and per-account automation policy."
 		}
 	],
 	"extensionPoints": [
@@ -113,6 +118,12 @@
 	],
 	"contributes": {
 		"extensions": {
+			"kilo.core/tool": [
+				{ "id": "mail_search", "title": "Search email", "readOnly": true },
+				{ "id": "mail_read", "title": "Read email", "readOnly": true },
+				{ "id": "mail_send", "title": "Send email", "destructive": true }
+			],
+			"kilo.core/tool-approval": [{ "id": "mail-policy" }],
 			"kernel/identity-provider": [
 				{
 					"id": "kilo-account"

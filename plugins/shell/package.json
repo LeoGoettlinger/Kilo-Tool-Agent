@@ -32,8 +32,6 @@
 		"zod": "catalog:"
 	},
 	"devDependencies": {
-		"@anaconda/playwright-utils": "2.1.0",
-		"@kilo-desktop/e2e": "workspace:*",
 		"@playwright/test": "catalog:",
 		"@tailwindcss/vite": "^4.3.5",
 		"@testing-library/react": "^16.3.2",
