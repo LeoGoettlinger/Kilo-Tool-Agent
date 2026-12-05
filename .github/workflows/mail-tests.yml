@@ -46,3 +46,5 @@ jobs:
         run: pnpm --filter @kilo-desktop/plugin-core exec vitest run src/contracts/manifest.test.ts
       - name: Check shell settings types
         run: pnpm --filter @kilo-desktop/plugin-shell check
+      - name: Test mail provider presets
+        run: pnpm --filter @kilo-desktop/plugin-shell exec vitest run src/web/settings/mail-provider-presets.test.ts

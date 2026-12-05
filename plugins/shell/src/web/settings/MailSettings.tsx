@@ -8,53 +8,7 @@ import { useDomainObject, useDomainObjectState } from "@kilo-desktop/kernel/web"
 import { Button } from "@kilo-desktop/ui/components/button";
 import { Input } from "@kilo-desktop/ui/components/input";
 import { SettingsPageHeader } from "@kilo-desktop/ui/components/settings-page-header";
-
-type ProviderChoice = MailProvider | "infomaniak" | "gmx" | "proton-bridge";
-
-const IMAP_PRESETS: Record<
-	Exclude<ProviderChoice, "google" | "microsoft">,
-	{
-		imapHost: string;
-		imapPort: number;
-		smtpHost: string;
-		smtpPort: number;
-		imapSecure: boolean;
-		smtpSecure: boolean;
-	}
-> = {
-	imap: {
-		imapHost: "",
-		imapPort: 993,
-		smtpHost: "",
-		smtpPort: 465,
-		imapSecure: true,
-		smtpSecure: true,
-	},
-	infomaniak: {
-		imapHost: "imap.infomaniak.com",
-		imapPort: 993,
-		smtpHost: "smtp.infomaniak.com",
-		smtpPort: 465,
-		imapSecure: true,
-		smtpSecure: true,
-	},
-	gmx: {
-		imapHost: "imap.gmx.net",
-		imapPort: 993,
-		smtpHost: "mail.gmx.net",
-		smtpPort: 465,
-		imapSecure: true,
-		smtpSecure: true,
-	},
-	"proton-bridge": {
-		imapHost: "127.0.0.1",
-		imapPort: 1143,
-		smtpHost: "127.0.0.1",
-		smtpPort: 1025,
-		imapSecure: false,
-		smtpSecure: false,
-	},
-};
+import { IMAP_PRESETS, type ProviderChoice } from "./mail-provider-presets";
 
 const select = (state: {
 	provider: MailProvider | null;
