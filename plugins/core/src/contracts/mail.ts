@@ -8,15 +8,21 @@ export const MailAccounts = defineDomainObject({
 	home: "main",
 	description: "Connected email accounts, authorization and automation policy.",
 	state: z.object({
-		provider: mailProviderSchema.nullable(),
-		email: z.string().nullable(),
+		accounts: z.array(
+			z.object({
+				id: z.string().min(1).max(128),
+				provider: mailProviderSchema,
+				email: z.string().email(),
+			}),
+		),
+		activeAccountId: z.string().nullable(),
 		connected: z.boolean(),
 		automation: mailAutomationSchema,
 	}),
 	methods: {
 		startOAuth: method(
 			z.object({ provider: z.enum(["google", "microsoft"]), clientId: z.string().min(1).max(512) }),
-			z.object({ connected: z.boolean() }),
+			z.object({ connected: z.boolean(), accountId: z.string() }),
 		),
 		connectImap: method(
 			z.object({
@@ -30,9 +36,20 @@ export const MailAccounts = defineDomainObject({
 				imapSecure: z.boolean(),
 				smtpSecure: z.boolean(),
 			}),
-			z.object({ connected: z.boolean() }),
+			z.object({ connected: z.boolean(), accountId: z.string() }),
 		),
-		disconnect: method(z.object({}), z.object({ connected: z.boolean() })),
+		setActive: method(
+			z.object({ accountId: z.string().min(1).max(128) }),
+			z.object({ activeAccountId: z.string() }),
+		),
+		disconnect: method(
+			z.object({ accountId: z.string().optional() }),
+			z.object({
+				connected: z.boolean(),
+				accountId: z.string().nullable(),
+				remoteRevoked: z.boolean().nullable(),
+			}),
+		),
 		setAutomation: method(
 			z.object({ mode: mailAutomationSchema }),
 			z.object({ mode: mailAutomationSchema }),

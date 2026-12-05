@@ -96,6 +96,33 @@ describe("ImapMailClient", () => {
 		);
 	});
 
+	it("rejects unsafe attachment names before contacting SMTP", async () => {
+		const { mail, smtp } = client();
+		await expect(
+			mail.send({
+				to: "friend@example.com",
+				subject: "File",
+				body: "Text",
+				attachments: [
+					{ filename: 'bad\\"name.txt', mimeType: "text/plain", contentBase64: "eA==" },
+				],
+			}),
+		).rejects.toThrow("Invalid attachments");
+		expect(smtp.sendMail).not.toHaveBeenCalled();
+	});
+
+	it("appends a message to the server-advertised IMAP Drafts folder", async () => {
+		const imap = fakeImap({
+			list: vi.fn(async () => [{ path: "INBOX.Drafts", specialUse: "\\Drafts" }]),
+			append: vi.fn(async () => ({ uid: 42 })),
+		});
+		const { mail } = client(imap);
+		await expect(
+			mail.saveDraft({ to: "friend@example.com", subject: "Later", body: "Draft body" }),
+		).resolves.toEqual({ draftId: "42" });
+		expect(imap.append).toHaveBeenCalledWith("INBOX.Drafts", expect.any(Buffer), ["\\Draft"]);
+	});
+
 	it("refuses invalid message ids and recipient addresses", async () => {
 		const { mail, imap, smtp } = client();
 		await expect(mail.read("not-an-uid")).rejects.toThrow("Invalid IMAP message id");

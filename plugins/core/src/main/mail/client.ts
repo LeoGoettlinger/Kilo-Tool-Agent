@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 /**
  * Provider-neutral, dependency-free mail operations for the native mail
  * integration. This module deliberately accepts tokens through a callback:
@@ -216,11 +217,75 @@ export class MailClient {
 		};
 	}
 
-	async send(input: { to: string; subject: string; body: string }): Promise<{ sent: true }> {
+	async saveDraft(input: {
+		to?: string;
+		subject: string;
+		body: string;
+	}): Promise<{ draftId: string }> {
+		if (input.to && (!/^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/.test(input.to) || input.to.length > 320))
+			throw new Error("Enter one valid recipient email address.");
+		if (input.subject.length > 998 || input.body.length > 100_000)
+			throw new Error("Draft content exceeds the allowed size.");
+		if (this.#provider === "microsoft") {
+			const saved = await this.#request<{ id: string }>(
+				"https://graph.microsoft.com/v1.0/me/messages",
+				{
+					method: "POST",
+					body: JSON.stringify({
+						subject: input.subject,
+						body: { contentType: "Text", content: input.body },
+						...(input.to ? { toRecipients: [{ emailAddress: { address: input.to } }] } : {}),
+					}),
+				},
+			);
+			return { draftId: saved.id };
+		}
+		const raw = [
+			...(input.to ? [`To: ${input.to}`] : []),
+			`Subject: ${input.subject.replace(/[\r\n]/g, " ")}`,
+			"MIME-Version: 1.0",
+			"Content-Type: text/plain; charset=utf-8",
+			"",
+			input.body,
+		].join("\r\n");
+		const saved = await this.#request<{ id: string }>(
+			"https://gmail.googleapis.com/gmail/v1/users/me/drafts",
+			{
+				method: "POST",
+				body: JSON.stringify({ message: { raw: Buffer.from(raw, "utf8").toString("base64url") } }),
+			},
+		);
+		return { draftId: saved.id };
+	}
+
+	async send(input: {
+		to: string;
+		subject: string;
+		body: string;
+		attachments?: { filename: string; mimeType: string; contentBase64: string }[];
+	}): Promise<{ sent: true }> {
 		if (!/^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/.test(input.to) || input.to.length > 320)
 			throw new Error("Enter one valid recipient email address.");
 		if (!input.subject.trim() || input.subject.length > 998 || input.body.length > 100_000)
 			throw new Error("Invalid subject or message body.");
+		const files = input.attachments ?? [];
+		if (
+			files.length > 10 ||
+			files.some(
+				(f) =>
+					!f.filename ||
+					f.filename.length > 255 ||
+					/[\r\n/\\]/.test(f.filename) ||
+					f.filename.includes('"') ||
+					!/^[-\w.+]+\/[-\w.+]+$/.test(f.mimeType) ||
+					!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(f.contentBase64),
+			)
+		)
+			throw new Error(
+				"Invalid attachments. Use up to 10 files with safe filenames and valid base64 content.",
+			);
+		if (files.reduce((n, f) => n + Buffer.byteLength(f.contentBase64), 0) > 3_000_000)
+			throw new Error("Attachments exceed the 2 MB total limit for the supported provider APIs.");
 		if (this.#provider === "microsoft") {
 			await this.#request("https://graph.microsoft.com/v1.0/me/sendMail", {
 				method: "POST",
@@ -229,24 +294,52 @@ export class MailClient {
 						subject: input.subject,
 						body: { contentType: "Text", content: input.body },
 						toRecipients: [{ emailAddress: { address: input.to } }],
+						...(files.length
+							? {
+									attachments: files.map((f) => ({
+										"@odata.type": "#microsoft.graph.fileAttachment",
+										name: f.filename,
+										contentType: f.mimeType,
+										contentBytes: f.contentBase64,
+									})),
+								}
+							: {}),
 					},
 					saveToSentItems: true,
 				}),
 			});
 			return { sent: true };
 		}
-		const raw = [
+		const boundary = `kilo_${randomUUID()}`;
+		const lines = [
 			`To: ${input.to}`,
 			`Subject: ${input.subject.replace(/[\r\n]/g, " ")}`,
 			"MIME-Version: 1.0",
-			"Content-Type: text/plain; charset=utf-8",
-			"",
-			input.body,
-		].join("\r\n");
-		const encoded = Buffer.from(raw, "utf8").toString("base64url");
+		];
+		if (files.length) {
+			lines.push(
+				`Content-Type: multipart/mixed; boundary="${boundary}"`,
+				"",
+				`--${boundary}`,
+				"Content-Type: text/plain; charset=utf-8",
+				"Content-Transfer-Encoding: 8bit",
+				"",
+				input.body,
+			);
+			for (const f of files)
+				lines.push(
+					`--${boundary}`,
+					`Content-Type: ${f.mimeType}; name="${f.filename}"`,
+					"Content-Transfer-Encoding: base64",
+					`Content-Disposition: attachment; filename="${f.filename}"`,
+					"",
+					f.contentBase64.match(/.{1,76}/g)?.join("\r\n") ?? "",
+				);
+			lines.push(`--${boundary}--`, "");
+		} else lines.push("Content-Type: text/plain; charset=utf-8", "", input.body);
 		await this.#request("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
 			method: "POST",
-			body: JSON.stringify({ raw: encoded }),
+			body: JSON.stringify({ raw: Buffer.from(lines.join("\r\n"), "utf8").toString("base64url") }),
 		});
 		return { sent: true };
 	}

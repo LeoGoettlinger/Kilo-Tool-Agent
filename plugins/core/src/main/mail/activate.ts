@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import {
 	KernelKeychain,
@@ -13,14 +14,25 @@ import { authorizeMailAccount, type OAuthTokens } from "./oauth";
 import { mailSendApproval } from "./policy";
 import { ImapMailClient, type ImapMailSettings } from "./imap-client";
 
+interface MailAccountSummary {
+	readonly id: string;
+	readonly provider: MailProvider;
+	readonly email: string;
+}
+
 const KV = {
 	defaults: {
+		accounts: [] as MailAccountSummary[],
+		activeAccountId: null as string | null,
+		// Kept only to migrate accounts saved by versions with a single-account store.
 		provider: null as MailProvider | null,
 		email: null as string | null,
 		automation: "approve-every-action" as MailAutomation,
 	},
 };
-const ACCOUNT_SECRET = "oauth-access-token";
+const LEGACY_SECRET = "oauth-access-token";
+const secretKey = (accountId: string) =>
+	accountId === "legacy" ? LEGACY_SECRET : `mail-account:${accountId}`;
 interface StoredTokens extends OAuthTokens {
 	readonly client_id: string;
 	readonly expires_at: number;
@@ -35,16 +47,27 @@ const settingsCaller = (caller: DomainObjectCaller) => {
 export function activateMail(sdk: PluginSdk): void {
 	const store = mainHost(sdk).storage.kv(KV);
 	const keychain = sdk.domainObjects.get(KernelKeychain);
-	const publish = () =>
-		account.setState({
-			...store.snapshot(),
-			connected: Boolean(store.get("provider") && store.get("email")),
-		});
+	// Preserve existing single-account installs; legacy credentials remain in the keychain under their old key.
+	if (store.get("accounts").length === 0 && store.get("provider") && store.get("email")) {
+		const legacyAccount: MailAccountSummary = {
+			id: "legacy",
+			provider: store.get("provider")!,
+			email: store.get("email")!,
+		};
+		store.set({ accounts: [legacyAccount], activeAccountId: "legacy" });
+	}
+	const accountsList = () => store.get("accounts");
+	const activeId = () => store.get("activeAccountId") ?? accountsList()[0]?.id ?? null;
+	const activeAccount = () => accountsList().find((item) => item.id === activeId()) ?? null;
+	const viewState = () => ({
+		accounts: accountsList(),
+		activeAccountId: activeAccount()?.id ?? null,
+		connected: accountsList().length > 0,
+		automation: store.get("automation"),
+	});
+	const publish = () => account.setState(viewState());
 	const account = sdk.domainObjects.provide(MailAccounts, {
-		initialState: {
-			...store.snapshot(),
-			connected: Boolean(store.get("provider") && store.get("email")),
-		},
+		initialState: viewState(),
 		methods: {
 			startOAuth: async ({ provider, clientId }, caller) => {
 				settingsCaller(caller);
@@ -60,38 +83,96 @@ export function activateMail(sdk: PluginSdk): void {
 				}).verify();
 				if (!verifiedEmail)
 					throw new Error("The provider did not return an account email address.");
+				const id = randomUUID();
 				await keychain.methods.set({
-					key: ACCOUNT_SECRET,
+					key: secretKey(id),
 					value: JSON.stringify({
 						...tokens,
 						client_id: clientId.trim(),
 						expires_at: Date.now() + (tokens.expires_in ?? 3600) * 1000,
 					}),
 				});
-				store.set({ provider, email: verifiedEmail, automation: store.get("automation") });
+				const next: MailAccountSummary = { id, provider, email: verifiedEmail };
+				store.set({
+					accounts: [...accountsList(), next],
+					activeAccountId: id,
+					provider: null,
+					email: null,
+				});
 				publish();
-				return { connected: true };
+				return { connected: true, accountId: id };
 			},
 			connectImap: async (settings, caller) => {
 				settingsCaller(caller);
 				if (!keychain) throw new Error("The operating-system keychain is unavailable.");
 				const client = new ImapMailClient(settings);
 				await client.verify();
-				await keychain.methods.set({ key: ACCOUNT_SECRET, value: JSON.stringify(settings) });
-				store.set({
+				const id = randomUUID();
+				await keychain.methods.set({ key: secretKey(id), value: JSON.stringify(settings) });
+				const next: MailAccountSummary = {
+					id,
 					provider: "imap",
-					email: settings.email.trim(),
-					automation: store.get("automation"),
+					email: settings.email.trim().toLowerCase(),
+				};
+				store.set({
+					accounts: [...accountsList(), next],
+					activeAccountId: id,
+					provider: null,
+					email: null,
 				});
 				publish();
-				return { connected: true };
+				return { connected: true, accountId: id };
 			},
-			disconnect: async (_input, caller) => {
+			setActive: async ({ accountId }, caller) => {
 				settingsCaller(caller);
-				await keychain?.methods.delete({ key: ACCOUNT_SECRET });
-				store.set({ provider: null, email: null, automation: store.get("automation") });
+				if (!accountsList().some((item) => item.id === accountId))
+					throw new Error("The selected email account is not connected.");
+				store.set({ activeAccountId: accountId });
 				publish();
-				return { connected: false };
+				return { activeAccountId: accountId };
+			},
+			disconnect: async ({ accountId }, caller) => {
+				settingsCaller(caller);
+				const targetId = accountId ?? activeId();
+				if (!targetId) return { connected: false, accountId: null, remoteRevoked: null };
+				const target = accountsList().find((item) => item.id === targetId);
+				if (!target) throw new Error("The selected email account is not connected.");
+				let remoteRevoked: boolean | null = null;
+				const rawSecret = await keychain?.methods.get({ key: secretKey(targetId) });
+				if (target.provider !== "imap" && rawSecret) {
+					try {
+						const credentials = JSON.parse(rawSecret) as Partial<StoredTokens>;
+						if (credentials.access_token) {
+							if (target.provider === "google") {
+								const response = await fetch("https://oauth2.googleapis.com/revoke", {
+									method: "POST",
+									headers: { "Content-Type": "application/x-www-form-urlencoded" },
+									body: new URLSearchParams({
+										token: credentials.refresh_token ?? credentials.access_token,
+									}),
+									signal: AbortSignal.timeout(10_000),
+								});
+								remoteRevoked = response.ok;
+							}
+							// Microsoft does not expose per-application refresh-token revocation for public clients.
+							// We intentionally avoid revokeSignInSessions because it invalidates sessions for all apps.
+						}
+					} catch {
+						if (target.provider === "google") remoteRevoked = false;
+						// Removing local credentials remains possible if the token record is malformed.
+					}
+				}
+				await keychain?.methods.delete({ key: secretKey(targetId) });
+				const remaining = accountsList().filter((item) => item.id !== targetId);
+				const nextActive = activeId() === targetId ? (remaining[0]?.id ?? null) : activeId();
+				store.set({
+					accounts: remaining,
+					activeAccountId: nextActive,
+					provider: null,
+					email: null,
+				});
+				publish();
+				return { connected: remaining.length > 0, accountId: targetId, remoteRevoked };
 			},
 			setAutomation: async ({ mode }, caller) => {
 				settingsCaller(caller);
@@ -101,24 +182,24 @@ export function activateMail(sdk: PluginSdk): void {
 			},
 		},
 	});
-	let refreshing: Promise<string | null> | null = null;
-	const accessToken = async (): Promise<string | null> => {
-		const raw = await sdk.domainObjects.get(KernelKeychain)?.methods.get({ key: ACCOUNT_SECRET });
+	const refreshing = new Map<string, Promise<string | null>>();
+	const accessToken = async (accountId: string, provider: MailProvider): Promise<string | null> => {
+		const key = secretKey(accountId);
+		const raw = await keychain?.methods.get({ key });
 		if (!raw) return null;
 		let saved: StoredTokens;
 		try {
 			saved = JSON.parse(raw) as StoredTokens;
 		} catch {
-			// Remove a stale token saved by an older development build, rather than treating JSON as a bearer token.
 			return raw.length > 20 && !raw.startsWith("{") ? raw : null;
 		}
 		if (saved.expires_at > Date.now() + 60_000) return saved.access_token;
-		const refreshToken = saved.refresh_token;
-		if (!refreshToken) return null;
-		if (refreshing) return refreshing;
-		refreshing = (async () => {
+		if (!saved.refresh_token) return null;
+		const activeRefresh = refreshing.get(accountId);
+		if (activeRefresh) return activeRefresh;
+		const refresh = (async () => {
 			const tokenUrl =
-				store.get("provider") === "google"
+				provider === "google"
 					? "https://oauth2.googleapis.com/token"
 					: "https://login.microsoftonline.com/common/oauth2/v2.0/token";
 			const response = await fetch(tokenUrl, {
@@ -127,7 +208,7 @@ export function activateMail(sdk: PluginSdk): void {
 				body: new URLSearchParams({
 					client_id: saved.client_id,
 					grant_type: "refresh_token",
-					refresh_token: refreshToken,
+					refresh_token: saved.refresh_token!,
 				}),
 				signal: AbortSignal.timeout(30_000),
 			});
@@ -140,34 +221,35 @@ export function activateMail(sdk: PluginSdk): void {
 				refresh_token: refreshed.refresh_token ?? saved.refresh_token,
 				expires_at: Date.now() + (refreshed.expires_in ?? 3600) * 1000,
 			};
-			await keychain?.methods.set({ key: ACCOUNT_SECRET, value: JSON.stringify(next) });
+			await keychain?.methods.set({ key, value: JSON.stringify(next) });
 			return next.access_token;
-		})().finally(() => {
-			refreshing = null;
-		});
-		return refreshing;
+		})().finally(() => refreshing.delete(accountId));
+		refreshing.set(accountId, refresh);
+		return refresh;
 	};
 	const client = async () => {
-		const provider = store.get("provider");
-		if (!provider)
+		const selected = activeAccount();
+		if (!selected)
 			throw new Error("Connect an email account in Settings before using email tools.");
-		if (provider === "imap") {
-			const raw = await sdk.domainObjects.get(KernelKeychain)?.methods.get({ key: ACCOUNT_SECRET });
-			if (!raw)
-				throw new Error("The saved mail credentials are unavailable. Reconnect the account.");
+		const raw = await keychain?.methods.get({ key: secretKey(selected.id) });
+		if (!raw) throw new Error("Saved mail credentials are unavailable. Reconnect this account.");
+		if (selected.provider === "imap") {
 			try {
 				return new ImapMailClient(JSON.parse(raw) as ImapMailSettings);
 			} catch {
-				throw new Error("The saved mail account settings are invalid. Reconnect the account.");
+				throw new Error("Saved mail account settings are invalid. Reconnect this account.");
 			}
 		}
-		return new MailClient({ provider, accessToken });
+		return new MailClient({
+			provider: selected.provider,
+			accessToken: () => accessToken(selected.id, selected.provider),
+		});
 	};
 	sdk.extensions.implement(ToolApproval, "mail-policy", ({ tool }) => {
 		return tool === "kilo.core/mail_send" ? mailSendApproval(store.get("automation")) : "proceed";
 	});
 	const requiredAccount = () => {
-		if (!store.get("provider")) throw new Error("No email account is connected.");
+		if (!activeAccount()) throw new Error("No email account is connected.");
 	};
 	sdk.extensions.implement(
 		Tool,
@@ -200,14 +282,41 @@ export function activateMail(sdk: PluginSdk): void {
 	);
 	sdk.extensions.implement(
 		Tool,
+		"mail_draft_save",
+		defineTool({
+			description:
+				"Save or create a draft in the connected Gmail or Outlook account without sending it. For generic IMAP accounts this is currently unsupported.",
+			input: z.object({
+				to: z.string().email().optional(),
+				subject: z.string().max(998),
+				body: z.string().max(100_000),
+			}),
+			run: async (input) => {
+				requiredAccount();
+				return (await client()).saveDraft(input);
+			},
+		}),
+	);
+	sdk.extensions.implement(
+		Tool,
 		"mail_send",
 		defineTool({
 			description:
-				"Send a plain-text email from the connected account. This tool requires explicit user approval by default. Never send without the user's requested recipient, subject and content.",
+				"Send an email from the active account, optionally with small base64-encoded file attachments. This tool requires explicit user approval by default. Never send without the user's requested recipient, subject and content.",
 			input: z.object({
 				to: z.string().email(),
 				subject: z.string().min(1).max(998),
 				body: z.string().max(100_000),
+				attachments: z
+					.array(
+						z.object({
+							filename: z.string().min(1).max(255),
+							mimeType: z.string().min(3).max(127),
+							contentBase64: z.string().max(3_000_000),
+						}),
+					)
+					.max(10)
+					.optional(),
 			}),
 			run: async (input) => {
 				requiredAccount();

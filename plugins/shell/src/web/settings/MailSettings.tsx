@@ -11,8 +11,8 @@ import { SettingsPageHeader } from "@kilo-desktop/ui/components/settings-page-he
 import { IMAP_PRESETS, type ProviderChoice } from "./mail-provider-presets";
 
 const select = (state: {
-	provider: MailProvider | null;
-	email: string | null;
+	accounts: { id: string; provider: MailProvider; email: string }[];
+	activeAccountId: string | null;
 	connected: boolean;
 	automation: MailAutomation;
 }) => state;
@@ -34,6 +34,7 @@ export function MailSettings() {
 	const [smtpSecure, setSmtpSecure] = useState(true);
 	const [error, setError] = useState("");
 	const [busy, setBusy] = useState(false);
+	const [adding, setAdding] = useState(false);
 	const connect = async (event: FormEvent) => {
 		event.preventDefault();
 		if (!accounts) return;
@@ -56,10 +57,29 @@ export function MailSettings() {
 			} else {
 				await accounts.methods.startOAuth({ provider, clientId });
 			}
+			setAdding(false);
 		} catch (e) {
 			setError(e instanceof Error ? e.message : String(e));
 		} finally {
 			setBusy(false);
+		}
+	};
+	const disconnect = async (accountId: string, provider: MailProvider) => {
+		try {
+			const result = await accounts?.methods.disconnect({ accountId });
+			if (provider === "google" && result?.remoteRevoked === false) {
+				setError(
+					"Disconnected locally, but Google did not confirm OAuth revocation. You can revoke Kilo's access in your Google Account security settings.",
+				);
+			} else if (provider === "microsoft") {
+				setError(
+					"Disconnected locally. Microsoft does not provide per-app token revocation here; other sessions were left untouched.",
+				);
+			} else {
+				setError("");
+			}
+		} catch (caught) {
+			setError(caught instanceof Error ? caught.message : String(caught));
 		}
 	};
 	const updateMode = async (mode: MailAutomation) => {
@@ -75,17 +95,42 @@ export function MailSettings() {
 				title="Email"
 				description="Connect an account so Kilo can search, read, and (with your permission) send email."
 			/>
-			{state?.connected ? (
+			{state?.connected && !adding ? (
 				<section className="rounded-xl border p-5">
-					<h2 className="font-semibold">Connected account</h2>
-					<p className="text-muted-foreground mt-1 text-sm">
-						{state.email} ·{" "}
-						{state.provider === "google"
-							? "Google Gmail"
-							: state.provider === "microsoft"
-								? "Microsoft Outlook"
-								: "IMAP/SMTP"}
-					</p>
+					<h2 className="font-semibold">Connected accounts</h2>
+					<ul className="mt-3 flex flex-col gap-2">
+						{state.accounts.map((item) => (
+							<li key={item.id} className="flex gap-2">
+								<button
+									type="button"
+									className="flex-1 rounded-md border p-3 text-left"
+									aria-pressed={state.activeAccountId === item.id}
+									onClick={async () => {
+										try {
+											await accounts?.methods.setActive({ accountId: item.id });
+										} catch (caught) {
+											setError(caught instanceof Error ? caught.message : String(caught));
+										}
+									}}
+								>
+									{item.email} ·{" "}
+									{item.provider === "google"
+										? "Google Gmail"
+										: item.provider === "microsoft"
+											? "Microsoft Outlook"
+											: "IMAP/SMTP"}
+									{state.activeAccountId === item.id ? " · Active" : ""}
+								</button>
+								<Button
+									variant="outline"
+									aria-label={`Disconnect ${item.email}`}
+									onClick={() => void disconnect(item.id, item.provider)}
+								>
+									Disconnect
+								</Button>
+							</li>
+						))}
+					</ul>
 					<label className="mt-5 block text-sm font-medium" htmlFor="mail-mode">
 						Agent automation
 					</label>
@@ -109,20 +154,20 @@ export function MailSettings() {
 							{error}
 						</p>
 					)}
-					<Button
-						className="mt-4"
-						variant="destructive"
-						onClick={async () => {
-							try {
-								await accounts?.methods.disconnect({});
-								setError("");
-							} catch (caught) {
-								setError(caught instanceof Error ? caught.message : String(caught));
-							}
-						}}
-					>
-						Disconnect account
-					</Button>
+					<div className="mt-4 flex gap-2">
+						<Button onClick={() => setAdding(true)} variant="outline">
+							Add another account
+						</Button>
+						<Button
+							variant="destructive"
+							onClick={() => {
+								const active = state.accounts.find((item) => item.id === state.activeAccountId);
+								if (active) void disconnect(active.id, active.provider);
+							}}
+						>
+							Disconnect active account
+						</Button>
+					</div>
 				</section>
 			) : (
 				<form onSubmit={connect} className="flex flex-col gap-4 rounded-xl border p-5">
@@ -270,9 +315,9 @@ export function MailSettings() {
 								/>
 							</label>
 							<p className="text-muted-foreground text-xs">
-								Create an OAuth desktop/public-client app. Gmail requires `gmail.readonly` and
-								`gmail.send`; Microsoft Graph requires delegated `Mail.Read`, `Mail.Send` and
-								`User.Read` permissions.
+								Create an OAuth desktop/public-client app. Gmail requires `gmail.readonly`,
+								`gmail.send` and `gmail.compose`; Microsoft Graph requires delegated `Mail.Read`,
+								`Mail.ReadWrite`, `Mail.Send` and `User.Read` permissions.
 							</p>
 						</>
 					)}
@@ -281,9 +326,21 @@ export function MailSettings() {
 							{error}
 						</p>
 					)}
-					<Button type="submit" disabled={busy || !accounts}>
-						{busy ? "Connecting…" : "Connect account"}
-					</Button>
+					<div className="flex gap-2">
+						<Button type="submit" disabled={busy || !accounts}>
+							{busy ? "Connecting…" : "Connect account"}
+						</Button>
+						{state?.connected && (
+							<Button
+								type="button"
+								variant="outline"
+								onClick={() => setAdding(false)}
+								disabled={busy}
+							>
+								Cancel
+							</Button>
+						)}
+					</div>
 				</form>
 			)}
 		</div>
