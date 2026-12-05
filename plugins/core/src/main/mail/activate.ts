@@ -48,7 +48,7 @@ export function activateMail(sdk: PluginSdk): void {
 	const store = mainHost(sdk).storage.kv(KV);
 	const keychain = sdk.domainObjects.get(KernelKeychain);
 	// Preserve existing single-account installs; legacy credentials remain in the keychain under their old key.
-	if (store.get("accounts").length === 0 && store.get("provider") && store.get("email")) {
+	if ((store.get("accounts") ?? []).length === 0 && store.get("provider") && store.get("email")) {
 		const legacyAccount: MailAccountSummary = {
 			id: "legacy",
 			provider: store.get("provider")!,
@@ -56,7 +56,7 @@ export function activateMail(sdk: PluginSdk): void {
 		};
 		store.set({ accounts: [legacyAccount], activeAccountId: "legacy" });
 	}
-	const accountsList = () => store.get("accounts");
+	const accountsList = () => store.get("accounts") ?? [];
 	const activeId = () => store.get("activeAccountId") ?? accountsList()[0]?.id ?? null;
 	const activeAccount = () => accountsList().find((item) => item.id === activeId()) ?? null;
 	const viewState = () => ({
