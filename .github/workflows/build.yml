@@ -12,6 +12,9 @@ on:
       - '.github/workflows/build.yml'
       - 'apps/desktop/forge.config.ts'
       - 'apps/desktop/package.json'
+      - 'plugins/core/src/main/mail/**'
+      - 'plugins/core/src/contracts/mail.ts'
+      - 'plugins/shell/src/web/settings/MailSettings.tsx'
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
   workflow_dispatch:
