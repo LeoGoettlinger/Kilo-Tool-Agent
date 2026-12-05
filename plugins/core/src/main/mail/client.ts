@@ -218,7 +218,7 @@ export class MailClient {
 	}
 
 	async saveDraft(input: {
-		to?: string;
+		to?: string | undefined;
 		subject: string;
 		body: string;
 	}): Promise<{ draftId: string }> {
@@ -262,7 +262,7 @@ export class MailClient {
 		to: string;
 		subject: string;
 		body: string;
-		attachments?: { filename: string; mimeType: string; contentBase64: string }[];
+		attachments?: { filename: string; mimeType: string; contentBase64: string }[] | undefined;
 	}): Promise<{ sent: true }> {
 		if (!/^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/.test(input.to) || input.to.length > 320)
 			throw new Error("Enter one valid recipient email address.");
