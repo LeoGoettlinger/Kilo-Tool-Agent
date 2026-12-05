@@ -436,7 +436,7 @@ const config: ForgeConfig = {
 								"sed -i '/#pragma once/a #include <optional>' src/dbus/bus_readable_message.h",
 								"sed -i '/#pragma once/a #include <optional>' src/dbus/bus_writable_message.h",
 								"sed -i 's/data->exit_status != -1/data->exit_status != static_cast<uint32_t>(-1)/' src/preload/host/spawn_strategy/supervisor.cc",
-								"sed -i 's/<< \\*error/<< error->message().value_or(std::string_view{})/' src/preload/host/spawn_strategy/supervisor.cc",
+								"find src -name '*.cc' -exec sed -i 's/<< \\*error/<< error->message().value_or(std::string_view{})/g' {} +",
 								"make CXX=g++",
 								"make install",
 							],
