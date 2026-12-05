@@ -104,7 +104,7 @@ describe("kilo.core", () => {
 	it("activates every area together", async () => {
 		const { kernel, get } = await bootCore();
 
-		expect(kernel.pluginState("kilo.core")).toBe("active");
+		expect(kernel.pluginState("kilo.core"), JSON.stringify(kernel.issues())).toBe("active");
 		for (const domainObject of [KiloServer, KiloAccount, KiloTerms, Models, KiloWorkStyle]) {
 			expect(get.get(domainObject), domainObject.id).not.toBeNull();
 		}
