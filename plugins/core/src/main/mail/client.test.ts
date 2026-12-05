@@ -66,6 +66,23 @@ describe("MailClient", () => {
 		expect(decoded).toContain("SGVsbG8=");
 	});
 
+	it("sends file attachments with the Microsoft Graph fileAttachment shape", async () => {
+		const { mail, request } = client("microsoft", {});
+		await mail.send({
+			to: "a@example.com",
+			subject: "File",
+			body: "Attached",
+			attachments: [{ filename: "hello.txt", mimeType: "text/plain", contentBase64: "SGVsbG8=" }],
+		});
+		const body = JSON.parse(String(request.mock.calls[0]?.[1]?.body)) as {
+			message: { attachments: { name: string; contentBytes: string }[] };
+		};
+		expect(body.message.attachments[0]).toMatchObject({
+			name: "hello.txt",
+			contentBytes: "SGVsbG8=",
+		});
+	});
+
 	it("rejects unsafe attachment filenames", async () => {
 		const { mail, request } = client("google", {});
 		await expect(
@@ -77,6 +94,22 @@ describe("MailClient", () => {
 			}),
 		).rejects.toThrow("Invalid attachments");
 		expect(request).not.toHaveBeenCalled();
+	});
+
+	it("saves a Gmail draft without an empty recipient header", async () => {
+		const { mail, request } = client("google", {
+			id: "draft-message",
+			message: { id: "message-1" },
+		});
+		await expect(mail.saveDraft({ subject: "Later", body: "Save this" })).resolves.toEqual({
+			draftId: "draft-message",
+		});
+		const body = JSON.parse(String(request.mock.calls[0]?.[1]?.body)) as {
+			message: { raw: string };
+		};
+		const raw = Buffer.from(body.message.raw, "base64url").toString("utf8");
+		expect(raw).not.toContain("To:");
+		expect(raw).toContain("Subject: Later");
 	});
 
 	it("saves a Microsoft draft without sending it", async () => {
