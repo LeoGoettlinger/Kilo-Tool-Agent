@@ -9,6 +9,53 @@ import { Button } from "@kilo-desktop/ui/components/button";
 import { Input } from "@kilo-desktop/ui/components/input";
 import { SettingsPageHeader } from "@kilo-desktop/ui/components/settings-page-header";
 
+type ProviderChoice = MailProvider | "infomaniak" | "gmx" | "proton-bridge";
+
+const IMAP_PRESETS: Record<
+	Exclude<ProviderChoice, "google" | "microsoft">,
+	{
+		imapHost: string;
+		imapPort: number;
+		smtpHost: string;
+		smtpPort: number;
+		imapSecure: boolean;
+		smtpSecure: boolean;
+	}
+> = {
+	imap: {
+		imapHost: "",
+		imapPort: 993,
+		smtpHost: "",
+		smtpPort: 465,
+		imapSecure: true,
+		smtpSecure: true,
+	},
+	infomaniak: {
+		imapHost: "imap.infomaniak.com",
+		imapPort: 993,
+		smtpHost: "smtp.infomaniak.com",
+		smtpPort: 465,
+		imapSecure: true,
+		smtpSecure: true,
+	},
+	gmx: {
+		imapHost: "imap.gmx.net",
+		imapPort: 993,
+		smtpHost: "mail.gmx.net",
+		smtpPort: 465,
+		imapSecure: true,
+		smtpSecure: true,
+	},
+	"proton-bridge": {
+		imapHost: "127.0.0.1",
+		imapPort: 1143,
+		smtpHost: "127.0.0.1",
+		smtpPort: 1025,
+		imapSecure: false,
+		smtpSecure: false,
+	},
+};
+
 const select = (state: {
 	provider: MailProvider | null;
 	email: string | null;
@@ -20,7 +67,7 @@ const select = (state: {
 export function MailSettings() {
 	const accounts = useDomainObject(MailAccounts);
 	const state = useDomainObjectState(MailAccounts, select);
-	const [provider, setProvider] = useState<MailProvider>("google");
+	const [provider, setProvider] = useState<ProviderChoice>("google");
 	const [clientId, setClientId] = useState("");
 	const [email, setEmail] = useState("");
 	const [imapHost, setImapHost] = useState("");
@@ -39,7 +86,7 @@ export function MailSettings() {
 		setBusy(true);
 		setError("");
 		try {
-			if (provider === "imap") {
+			if (provider !== "google" && provider !== "microsoft") {
 				await accounts.methods.connectImap({
 					email,
 					username,
@@ -135,14 +182,29 @@ export function MailSettings() {
 						<select
 							className="bg-background mt-1 w-full rounded-md border p-2"
 							value={provider}
-							onChange={(e) => setProvider(e.target.value as MailProvider)}
+							onChange={(e) => {
+								const next = e.target.value as ProviderChoice;
+								setProvider(next);
+								if (next !== "google" && next !== "microsoft") {
+									const preset = IMAP_PRESETS[next];
+									setImapHost(preset.imapHost);
+									setImapPort(preset.imapPort);
+									setSmtpHost(preset.smtpHost);
+									setSmtpPort(preset.smtpPort);
+									setImapSecure(preset.imapSecure);
+									setSmtpSecure(preset.smtpSecure);
+								}
+							}}
 						>
 							<option value="google">Google Gmail</option>
 							<option value="microsoft">Microsoft Outlook / 365</option>
-							<option value="imap">Any IMAP/SMTP provider</option>
+							<option value="infomaniak">Infomaniak</option>
+							<option value="gmx">GMX</option>
+							<option value="proton-bridge">Proton Mail Bridge</option>
+							<option value="imap">Other IMAP/SMTP provider</option>
 						</select>
 					</label>
-					{provider === "imap" ? (
+					{provider !== "google" && provider !== "microsoft" ? (
 						<>
 							<label className="text-sm">
 								Account email

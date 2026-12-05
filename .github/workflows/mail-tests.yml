@@ -43,3 +43,5 @@ jobs:
         run: pnpm --filter @kilo-desktop/plugin-core test
       - name: Validate plugin contracts
         run: pnpm --filter @kilo-desktop/plugin-core exec vitest run src/contracts/manifest.test.ts
+      - name: Check shell settings types
+        run: pnpm --filter @kilo-desktop/plugin-shell check

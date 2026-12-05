@@ -19,7 +19,7 @@ The requested delegated scopes are `gmail.readonly` and `gmail.send`, plus OpenI
 
 ## Configure any IMAP/SMTP provider
 
-Choose **Any IMAP/SMTP provider** in Settings → Email and enter the server hostnames, ports, username and an app password. Choose implicit TLS independently for IMAP and SMTP (commonly IMAP 993 and SMTP 465); clear it only for services configured to require STARTTLS (commonly SMTP 587). STARTTLS is mandatory whenever implicit TLS is off, and certificate validation is always enabled. Use the exact settings published by your mail provider. Proton Mail Bridge can be used if its local TLS certificate is trusted by the operating system; Kilo does not disable certificate checks to accommodate an untrusted Bridge certificate.
+In Settings → Email, choose **Infomaniak**, **GMX**, **Proton Mail Bridge**, or **Other IMAP/SMTP provider**. The first three choices prefill common server settings; verify them against the provider's current documentation before connecting. Enter the account email, username and an app password where supported. For a generic account, enter the server hostnames and ports manually. The TLS checkboxes select implicit TLS independently for IMAP and SMTP; when unchecked, STARTTLS is required. Certificate validation is always enabled. Proton Bridge is prefilled for its local STARTTLS endpoints and can connect only if its local TLS certificate is trusted by the operating system; Kilo does not disable certificate checks to accommodate an untrusted Bridge certificate.
 
 Search is an IMAP text search over INBOX; read-only mailbox locks ensure listing/reading does not mark messages as read. SMTP sends plain-text messages. Large messages are bounded to 1 MB of source and 200,000 body characters.
 
