@@ -153,7 +153,7 @@ describe("MailClient", () => {
 		request
 			.mockReset()
 			.mockResolvedValueOnce(new Response(JSON.stringify({ id: "draft-2" })))
-			.mockResolvedValueOnce(new Response(null, { status: 201 }));
+			.mockResolvedValueOnce(new Response(JSON.stringify({ id: "attachment-1" }), { status: 201 }));
 		await expect(
 			mail.updateDraft({
 				draftId: "draft-2",
