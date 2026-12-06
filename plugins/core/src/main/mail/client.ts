@@ -78,8 +78,8 @@ export function validateMailAttachments(files: readonly MailAttachment[]): void 
 }
 
 export function buildRawMailMessage(input: {
-	from?: string;
-	to?: string;
+	from?: string | undefined;
+	to?: string | undefined;
 	subject: string;
 	body: string;
 	attachments?: readonly MailAttachment[] | undefined;
