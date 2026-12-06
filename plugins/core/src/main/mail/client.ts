@@ -48,7 +48,76 @@ interface GraphMessage {
 	body?: { content?: string; contentType?: string };
 }
 
+export interface MailAttachment {
+	readonly filename: string;
+	readonly mimeType: string;
+	readonly contentBase64: string;
+}
+
 const MAX_BODY_CHARS = 200_000;
+export function validateMailAttachments(files: readonly MailAttachment[]): void {
+	if (
+		files.length > 10 ||
+		files.some(
+			(file) =>
+				!file.filename ||
+				file.filename.length > 255 ||
+				/[\r\n/\\]/.test(file.filename) ||
+				file.filename.includes('"') ||
+				!/^[-\w.+]+\/[-\w.+]+$/.test(file.mimeType) ||
+				!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(
+					file.contentBase64,
+				),
+		)
+	)
+		throw new Error(
+			"Invalid attachments. Use up to 10 files with safe filenames and valid base64 content.",
+		);
+	if (files.reduce((total, file) => total + Buffer.byteLength(file.contentBase64), 0) > 3_000_000)
+		throw new Error("Attachments exceed the 2 MB total limit.");
+}
+
+export function buildRawMailMessage(input: {
+	from?: string;
+	to?: string;
+	subject: string;
+	body: string;
+	attachments?: readonly MailAttachment[] | undefined;
+}): string {
+	const files = input.attachments ?? [];
+	validateMailAttachments(files);
+	const headers = [
+		...(input.from ? [`From: ${input.from}`] : []),
+		...(input.to ? [`To: ${input.to}`] : []),
+		`Subject: ${input.subject.replace(/[\r\n]/g, " ")}`,
+		"MIME-Version: 1.0",
+	];
+	if (!files.length)
+		return [...headers, "Content-Type: text/plain; charset=utf-8", "", input.body].join("\r\n");
+	const boundary = `kilo_${randomUUID()}`;
+	const lines = [
+		...headers,
+		`Content-Type: multipart/mixed; boundary="${boundary}"`,
+		"",
+		`--${boundary}`,
+		"Content-Type: text/plain; charset=utf-8",
+		"Content-Transfer-Encoding: 8bit",
+		"",
+		input.body,
+	];
+	for (const file of files)
+		lines.push(
+			`--${boundary}`,
+			`Content-Type: ${file.mimeType}; name="${file.filename}"`,
+			"Content-Transfer-Encoding: base64",
+			`Content-Disposition: attachment; filename="${file.filename}"`,
+			"",
+			file.contentBase64.match(/.{1,76}/g)?.join("\r\n") ?? "",
+		);
+	lines.push(`--${boundary}--`, "");
+	return lines.join("\r\n");
+}
+
 const boundBody = (body: string) =>
 	body.length > MAX_BODY_CHARS
 		? `${body.slice(0, MAX_BODY_CHARS)}\n[Message content truncated by Kilo.]`
@@ -221,9 +290,11 @@ export class MailClient {
 		to?: string | undefined;
 		subject: string;
 		body: string;
+		attachments?: readonly MailAttachment[] | undefined;
 	}): Promise<{ draftId: string }> {
 		if (input.to && (!/^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/.test(input.to) || input.to.length > 320))
 			throw new Error("Enter one valid recipient email address.");
+		validateMailAttachments(input.attachments ?? []);
 		if (input.subject.length > 998 || input.body.length > 100_000)
 			throw new Error("Draft content exceeds the allowed size.");
 		if (this.#provider === "microsoft") {
@@ -235,19 +306,22 @@ export class MailClient {
 						subject: input.subject,
 						body: { contentType: "Text", content: input.body },
 						...(input.to ? { toRecipients: [{ emailAddress: { address: input.to } }] } : {}),
+						...(input.attachments?.length
+							? {
+									attachments: input.attachments.map((file) => ({
+										"@odata.type": "#microsoft.graph.fileAttachment",
+										name: file.filename,
+										contentType: file.mimeType,
+										contentBytes: file.contentBase64,
+									})),
+								}
+							: {}),
 					}),
 				},
 			);
 			return { draftId: saved.id };
 		}
-		const raw = [
-			...(input.to ? [`To: ${input.to}`] : []),
-			`Subject: ${input.subject.replace(/[\r\n]/g, " ")}`,
-			"MIME-Version: 1.0",
-			"Content-Type: text/plain; charset=utf-8",
-			"",
-			input.body,
-		].join("\r\n");
+		const raw = buildRawMailMessage(input);
 		const saved = await this.#request<{ id: string }>(
 			"https://gmail.googleapis.com/gmail/v1/users/me/drafts",
 			{
@@ -269,23 +343,7 @@ export class MailClient {
 		if (!input.subject.trim() || input.subject.length > 998 || input.body.length > 100_000)
 			throw new Error("Invalid subject or message body.");
 		const files = input.attachments ?? [];
-		if (
-			files.length > 10 ||
-			files.some(
-				(f) =>
-					!f.filename ||
-					f.filename.length > 255 ||
-					/[\r\n/\\]/.test(f.filename) ||
-					f.filename.includes('"') ||
-					!/^[-\w.+]+\/[-\w.+]+$/.test(f.mimeType) ||
-					!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(f.contentBase64),
-			)
-		)
-			throw new Error(
-				"Invalid attachments. Use up to 10 files with safe filenames and valid base64 content.",
-			);
-		if (files.reduce((n, f) => n + Buffer.byteLength(f.contentBase64), 0) > 3_000_000)
-			throw new Error("Attachments exceed the 2 MB total limit for the supported provider APIs.");
+		validateMailAttachments(files);
 		if (this.#provider === "microsoft") {
 			await this.#request("https://graph.microsoft.com/v1.0/me/sendMail", {
 				method: "POST",
@@ -310,36 +368,10 @@ export class MailClient {
 			});
 			return { sent: true };
 		}
-		const boundary = `kilo_${randomUUID()}`;
-		const lines = [
-			`To: ${input.to}`,
-			`Subject: ${input.subject.replace(/[\r\n]/g, " ")}`,
-			"MIME-Version: 1.0",
-		];
-		if (files.length) {
-			lines.push(
-				`Content-Type: multipart/mixed; boundary="${boundary}"`,
-				"",
-				`--${boundary}`,
-				"Content-Type: text/plain; charset=utf-8",
-				"Content-Transfer-Encoding: 8bit",
-				"",
-				input.body,
-			);
-			for (const f of files)
-				lines.push(
-					`--${boundary}`,
-					`Content-Type: ${f.mimeType}; name="${f.filename}"`,
-					"Content-Transfer-Encoding: base64",
-					`Content-Disposition: attachment; filename="${f.filename}"`,
-					"",
-					f.contentBase64.match(/.{1,76}/g)?.join("\r\n") ?? "",
-				);
-			lines.push(`--${boundary}--`, "");
-		} else lines.push("Content-Type: text/plain; charset=utf-8", "", input.body);
+		const raw = buildRawMailMessage(input);
 		await this.#request("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
 			method: "POST",
-			body: JSON.stringify({ raw: Buffer.from(lines.join("\r\n"), "utf8").toString("base64url") }),
+			body: JSON.stringify({ raw: Buffer.from(raw, "utf8").toString("base64url") }),
 		});
 		return { sent: true };
 	}

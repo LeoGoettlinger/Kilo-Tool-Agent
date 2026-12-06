@@ -285,11 +285,21 @@ export function activateMail(sdk: PluginSdk): void {
 		"mail_draft_save",
 		defineTool({
 			description:
-				"Save or create a draft in the connected Gmail or Outlook account without sending it. For generic IMAP accounts this is currently unsupported.",
+				"Save or create a draft in the active account without sending it. Small attachments are supported.",
 			input: z.object({
 				to: z.string().email().optional(),
 				subject: z.string().max(998),
 				body: z.string().max(100_000),
+				attachments: z
+					.array(
+						z.object({
+							filename: z.string().min(1).max(255),
+							mimeType: z.string().min(3).max(127),
+							contentBase64: z.string().max(3_000_000),
+						}),
+					)
+					.max(10)
+					.optional(),
 			}),
 			run: async (input) => {
 				requiredAccount();

@@ -101,23 +101,37 @@ describe("MailClient", () => {
 			id: "draft-message",
 			message: { id: "message-1" },
 		});
-		await expect(mail.saveDraft({ subject: "Later", body: "Save this" })).resolves.toEqual({
-			draftId: "draft-message",
-		});
+		await expect(
+			mail.saveDraft({
+				subject: "Later",
+				body: "Save this",
+				attachments: [{ filename: "note.txt", mimeType: "text/plain", contentBase64: "SGVsbG8=" }],
+			}),
+		).resolves.toEqual({ draftId: "draft-message" });
 		const body = JSON.parse(String(request.mock.calls[0]?.[1]?.body)) as {
 			message: { raw: string };
 		};
 		const raw = Buffer.from(body.message.raw, "base64url").toString("utf8");
 		expect(raw).not.toContain("To:");
 		expect(raw).toContain("Subject: Later");
+		expect(raw).toContain('filename="note.txt"');
 	});
 
 	it("saves a Microsoft draft without sending it", async () => {
 		const { mail, request } = client("microsoft", { id: "draft-1" });
 		await expect(
-			mail.saveDraft({ to: "a@example.com", subject: "Draft", body: "Later" }),
+			mail.saveDraft({
+				to: "a@example.com",
+				subject: "Draft",
+				body: "Later",
+				attachments: [{ filename: "note.txt", mimeType: "text/plain", contentBase64: "SGVsbG8=" }],
+			}),
 		).resolves.toEqual({ draftId: "draft-1" });
 		expect(request.mock.calls[0]?.[0]).toContain("/me/messages");
+		const payload = JSON.parse(String(request.mock.calls[0]?.[1]?.body)) as {
+			attachments: { name: string; contentBytes: string }[];
+		};
+		expect(payload.attachments[0]).toMatchObject({ name: "note.txt", contentBytes: "SGVsbG8=" });
 	});
 
 	it("accepts Microsoft Graph's empty 202 response after sendMail", async () => {

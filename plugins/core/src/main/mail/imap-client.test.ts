@@ -118,7 +118,12 @@ describe("ImapMailClient", () => {
 		});
 		const { mail } = client(imap);
 		await expect(
-			mail.saveDraft({ to: "friend@example.com", subject: "Later", body: "Draft body" }),
+			mail.saveDraft({
+				to: "friend@example.com",
+				subject: "Later",
+				body: "Draft body",
+				attachments: [{ filename: "note.txt", mimeType: "text/plain", contentBase64: "SGVsbG8=" }],
+			}),
 		).resolves.toEqual({ draftId: "42" });
 		expect(imap.append).toHaveBeenCalledWith("INBOX.Drafts", expect.any(Buffer), ["\\Draft"]);
 	});

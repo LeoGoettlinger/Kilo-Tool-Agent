@@ -1,7 +1,12 @@
 import { ImapFlow } from "imapflow";
 import { simpleParser } from "mailparser";
 import nodemailer from "nodemailer";
-import type { MailMessage } from "./client";
+import {
+	buildRawMailMessage,
+	validateMailAttachments,
+	type MailAttachment,
+	type MailMessage,
+} from "./client";
 
 export interface ImapMailSettings {
 	readonly email: string;
@@ -205,20 +210,14 @@ export class ImapMailClient {
 		to?: string | undefined;
 		subject: string;
 		body: string;
+		attachments?: readonly MailAttachment[] | undefined;
 	}): Promise<{ draftId: string }> {
 		if (input.to && (!/^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/.test(input.to) || input.to.length > 320))
 			throw new Error("Enter one valid recipient email address.");
 		if (input.subject.length > 998 || input.body.length > 100_000)
 			throw new Error("Draft content exceeds the allowed size.");
-		const raw = [
-			`From: ${this.settings.email}`,
-			...(input.to ? [`To: ${input.to}`] : []),
-			`Subject: ${input.subject.replace(/[\r\n]/g, " ")}`,
-			"MIME-Version: 1.0",
-			"Content-Type: text/plain; charset=utf-8",
-			"",
-			input.body,
-		].join("\r\n");
+		validateMailAttachments(input.attachments ?? []);
+		const raw = buildRawMailMessage({ ...input, from: this.settings.email });
 		const imap = this.#createImap();
 		try {
 			await imap.connect();
@@ -248,28 +247,7 @@ export class ImapMailClient {
 		if (!input.subject.trim() || input.subject.length > 998 || input.body.length > 100_000)
 			throw new Error("Invalid subject or message body.");
 		const attachments = input.attachments ?? [];
-		if (
-			attachments.length > 10 ||
-			attachments.some(
-				(file) =>
-					!file.filename ||
-					file.filename.length > 255 ||
-					/[\r\n/\\]/.test(file.filename) ||
-					file.filename.includes('"') ||
-					!/^[-\w.+]+\/[-\w.+]+$/.test(file.mimeType) ||
-					!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(
-						file.contentBase64,
-					),
-			)
-		)
-			throw new Error(
-				"Invalid attachments. Use up to 10 files with safe filenames and valid base64 content.",
-			);
-		if (
-			attachments.reduce((total, file) => total + Buffer.byteLength(file.contentBase64), 0) >
-			3_000_000
-		)
-			throw new Error("Attachments exceed the 2 MB total limit.");
+		validateMailAttachments(attachments);
 		try {
 			await this.#createSmtp().sendMail({
 				from: this.settings.email,
