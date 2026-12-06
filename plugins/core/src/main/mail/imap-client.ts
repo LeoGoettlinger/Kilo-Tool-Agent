@@ -242,14 +242,42 @@ export class ImapMailClient {
 		}
 	}
 
-	async updateDraft(_input: {
+	async updateDraft(input: {
 		draftId: string;
 		to?: string | undefined;
 		subject: string;
 		body: string;
 		attachments?: readonly MailAttachment[] | undefined;
 	}): Promise<{ draftId: string }> {
-		throw new Error("Editing an existing draft is not supported by the generic IMAP adapter yet.");
+		if (!/^\d{1,20}$/.test(input.draftId)) throw new Error("Invalid IMAP draft id.");
+		if (input.to && (!/^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/.test(input.to) || input.to.length > 320))
+			throw new Error("Enter one valid recipient email address.");
+		if (input.subject.length > 998 || input.body.length > 100_000)
+			throw new Error("Draft content exceeds the allowed size.");
+		validateMailAttachments(input.attachments ?? []);
+		const raw = buildRawMailMessage({ ...input, from: this.settings.email });
+		const imap = this.#createImap();
+		try {
+			await imap.connect();
+			const folders = await imap.list();
+			const drafts =
+				folders.find((folder) => folder.specialUse === "\\\\Drafts") ??
+				folders.find((folder) => folder.path.toLowerCase() === "drafts");
+			if (!drafts) throw new Error("The IMAP server does not advertise a Drafts folder.");
+			const appended = await imap.append(drafts.path, Buffer.from(raw, "utf8"), ["\\\\Draft"]);
+			if (!appended) throw new Error("The IMAP server did not save the updated draft.");
+			const lock = await imap.getMailboxLock(drafts.path);
+			try {
+				await imap.messageDelete(input.draftId, { uid: true });
+			} finally {
+				lock.release();
+			}
+			return { draftId: String(appended.uid ?? appended.uidValidity ?? "saved") };
+		} catch (error) {
+			throw errorForUser(error);
+		} finally {
+			if (imap.usable) await imap.logout().catch(() => {});
+		}
 	}
 
 	async deleteDraft(draftId: string): Promise<{ deleted: true }> {

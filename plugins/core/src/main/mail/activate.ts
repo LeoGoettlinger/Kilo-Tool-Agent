@@ -310,7 +310,7 @@ export function activateMail(sdk: PluginSdk): void {
 		"mail_draft_update",
 		defineTool({
 			description:
-				"Update a draft in the active account. For Gmail, supply all attachments that should remain; Outlook draft updates cannot add attachments. IMAP draft updates are unsupported.",
+				"Update a draft in the active account. For Gmail, supply all attachments that should remain; Outlook draft updates cannot add attachments. IMAP updates append the replacement before deleting the old draft.",
 			input: z.object({
 				draftId: z.string().min(1).max(1024),
 				to: z.string().email().optional(),
