@@ -253,7 +253,7 @@ export class ImapMailClient {
 	}
 
 	async deleteDraft(draftId: string): Promise<{ deleted: true }> {
-		if (!/^\\d{1,20}$/.test(draftId)) throw new Error("Invalid IMAP draft id.");
+		if (!/^\d{1,20}$/.test(draftId)) throw new Error("Invalid IMAP draft id.");
 		const imap = this.#createImap();
 		try {
 			await imap.connect();
