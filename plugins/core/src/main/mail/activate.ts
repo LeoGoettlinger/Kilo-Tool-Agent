@@ -246,10 +246,23 @@ export function activateMail(sdk: PluginSdk): void {
 		});
 	};
 	sdk.extensions.implement(ToolApproval, "mail-policy", ({ tool }) => {
-		return tool === "kilo.core/mail_send" ? mailSendApproval(store.get("automation")) : "proceed";
+		const mode = store.get("automation");
+		if (tool === "kilo.core/mail_send") return mailSendApproval(mode);
+		if (tool === "kilo.core/mail_draft_delete")
+			return { ask: "Approve permanently deleting this email draft?" };
+		if (tool === "kilo.core/mail_draft_save" || tool === "kilo.core/mail_draft_update") {
+			return mode === "read-only"
+				? { reject: "Draft changes are disabled by the read-only email policy." }
+				: { ask: "Approve changing this email draft?" };
+		}
+		return "proceed";
 	});
 	const requiredAccount = () => {
 		if (!activeAccount()) throw new Error("No email account is connected.");
+	};
+	const requireWritable = () => {
+		if (store.get("automation") === "read-only")
+			throw new Error("Draft changes are disabled by the read-only email policy.");
 	};
 	sdk.extensions.implement(
 		Tool,
@@ -294,6 +307,49 @@ export function activateMail(sdk: PluginSdk): void {
 	);
 	sdk.extensions.implement(
 		Tool,
+		"mail_draft_update",
+		defineTool({
+			description:
+				"Update a draft in the active account. For Gmail, supply all attachments that should remain; Outlook draft updates cannot add attachments. IMAP draft updates are unsupported.",
+			input: z.object({
+				draftId: z.string().min(1).max(1024),
+				to: z.string().email().optional(),
+				subject: z.string().max(998),
+				body: z.string().max(100_000),
+				attachments: z
+					.array(
+						z.object({
+							filename: z.string().min(1).max(255),
+							mimeType: z.string().min(3).max(127),
+							contentBase64: z.string().max(3_000_000),
+						}),
+					)
+					.max(10)
+					.optional(),
+			}),
+			run: async (input) => {
+				requiredAccount();
+				requireWritable();
+				return (await client()).updateDraft(input);
+			},
+		}),
+	);
+	sdk.extensions.implement(
+		Tool,
+		"mail_draft_delete",
+		defineTool({
+			description:
+				"Permanently delete a draft from the active email account. This action cannot be undone.",
+			input: z.object({ draftId: z.string().min(1).max(1024) }),
+			run: async ({ draftId }) => {
+				requiredAccount();
+				requireWritable();
+				return (await client()).deleteDraft(draftId);
+			},
+		}),
+	);
+	sdk.extensions.implement(
+		Tool,
 		"mail_draft_save",
 		defineTool({
 			description:
@@ -315,6 +371,7 @@ export function activateMail(sdk: PluginSdk): void {
 			}),
 			run: async (input) => {
 				requiredAccount();
+				requireWritable();
 				return (await client()).saveDraft(input);
 			},
 		}),

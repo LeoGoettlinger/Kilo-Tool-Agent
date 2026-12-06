@@ -45,6 +45,7 @@ function fakeImap(overrides: Record<string, unknown> = {}) {
 				to: [{ address: "me@example.com" }],
 			},
 		})),
+		messageDelete: vi.fn(async () => true),
 		logout: vi.fn(async () => {}),
 		...overrides,
 	};
@@ -106,6 +107,24 @@ describe("ImapMailClient", () => {
 			{ draftId: "1", subject: "Hello", to: "me@example.com" },
 		]);
 		expect(imap.getMailboxLock).toHaveBeenCalledWith("Drafts", { readOnly: true });
+	});
+
+	it("deletes an IMAP draft by UID from the Drafts mailbox", async () => {
+		const imap = fakeImap({
+			list: vi.fn(async () => [{ path: "Drafts", specialUse: "\\\\Drafts" }]),
+		});
+		const { mail } = client(imap);
+		await expect(mail.deleteDraft("42")).resolves.toEqual({ deleted: true });
+		expect(imap.getMailboxLock).toHaveBeenCalledWith("Drafts");
+		expect(imap.messageDelete).toHaveBeenCalledWith("42", { uid: true });
+	});
+
+	it("reports that updating IMAP drafts is not supported", async () => {
+		const { mail, imap } = client();
+		await expect(
+			mail.updateDraft({ draftId: "1", subject: "Updated", body: "Text" }),
+		).rejects.toThrow("not supported");
+		expect(imap.connect).not.toHaveBeenCalled();
 	});
 
 	it("rejects unsafe attachment names before contacting SMTP", async () => {

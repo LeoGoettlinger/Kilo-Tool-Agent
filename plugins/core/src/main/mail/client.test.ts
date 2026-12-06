@@ -136,6 +136,26 @@ describe("MailClient", () => {
 		]);
 	});
 
+	it("updates and deletes Gmail drafts through the drafts API", async () => {
+		const { mail, request } = client("google", { id: "draft-1" });
+		await expect(
+			mail.updateDraft({ draftId: "draft-1", subject: "Updated", body: "New body" }),
+		).resolves.toEqual({ draftId: "draft-1" });
+		expect(request.mock.calls[0]?.[1]?.method).toBe("PUT");
+		request.mockResolvedValueOnce(new Response(null, { status: 204 }));
+		await expect(mail.deleteDraft("draft-1")).resolves.toEqual({ deleted: true });
+		expect(request.mock.calls[1]?.[0]).toContain("/drafts/draft-1");
+		expect(request.mock.calls[1]?.[1]?.method).toBe("DELETE");
+	});
+
+	it("updates Outlook drafts using Graph PATCH", async () => {
+		const { mail, request } = client("microsoft", { id: "draft-2" });
+		await expect(
+			mail.updateDraft({ draftId: "draft-2", subject: "Updated", body: "New body" }),
+		).resolves.toEqual({ draftId: "draft-2" });
+		expect(request.mock.calls[0]?.[1]?.method).toBe("PATCH");
+	});
+
 	it("saves a Gmail draft without an empty recipient header", async () => {
 		const { mail, request } = client("google", {
 			id: "draft-message",

@@ -323,6 +323,59 @@ export class MailClient {
 		);
 	}
 
+	async updateDraft(input: {
+		draftId: string;
+		to?: string | undefined;
+		subject: string;
+		body: string;
+		attachments?: readonly MailAttachment[] | undefined;
+	}): Promise<{ draftId: string }> {
+		if (!input.draftId || input.draftId.length > 1024) throw new Error("Invalid draft id.");
+		if (
+			input.to &&
+			(!/^[^\\s<>@]+@[^\\s<>@]+\\.[^\\s<>@]+$/.test(input.to) || input.to.length > 320)
+		)
+			throw new Error("Enter one valid recipient email address.");
+		if (input.subject.length > 998 || input.body.length > 100_000)
+			throw new Error("Draft content exceeds the allowed size.");
+		validateMailAttachments(input.attachments ?? []);
+		if (this.#provider === "microsoft") {
+			if (input.attachments?.length)
+				throw new Error("Adding attachments while updating an Outlook draft is not supported yet.");
+			const saved = await this.#request<{ id?: string }>(
+				`https://graph.microsoft.com/v1.0/me/messages/${encodeURIComponent(input.draftId)}`,
+				{
+					method: "PATCH",
+					body: JSON.stringify({
+						subject: input.subject,
+						body: { contentType: "Text", content: input.body },
+						...(input.to ? { toRecipients: [{ emailAddress: { address: input.to } }] } : {}),
+					}),
+				},
+			);
+			return { draftId: saved?.id ?? input.draftId };
+		}
+		const raw = buildRawMailMessage(input);
+		const saved = await this.#request<{ id: string }>(
+			`https://gmail.googleapis.com/gmail/v1/users/me/drafts/${encodeURIComponent(input.draftId)}`,
+			{
+				method: "PUT",
+				body: JSON.stringify({ message: { raw: Buffer.from(raw, "utf8").toString("base64url") } }),
+			},
+		);
+		return { draftId: saved.id };
+	}
+
+	async deleteDraft(draftId: string): Promise<{ deleted: true }> {
+		if (!draftId || draftId.length > 1024) throw new Error("Invalid draft id.");
+		const url =
+			this.#provider === "microsoft"
+				? `https://graph.microsoft.com/v1.0/me/messages/${encodeURIComponent(draftId)}`
+				: `https://gmail.googleapis.com/gmail/v1/users/me/drafts/${encodeURIComponent(draftId)}`;
+		await this.#request(url, { method: "DELETE" });
+		return { deleted: true };
+	}
+
 	async saveDraft(input: {
 		to?: string | undefined;
 		subject: string;

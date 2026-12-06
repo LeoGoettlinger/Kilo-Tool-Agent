@@ -242,6 +242,40 @@ export class ImapMailClient {
 		}
 	}
 
+	async updateDraft(_input: {
+		draftId: string;
+		to?: string | undefined;
+		subject: string;
+		body: string;
+		attachments?: readonly MailAttachment[] | undefined;
+	}): Promise<{ draftId: string }> {
+		throw new Error("Editing an existing draft is not supported by the generic IMAP adapter yet.");
+	}
+
+	async deleteDraft(draftId: string): Promise<{ deleted: true }> {
+		if (!/^\\d{1,20}$/.test(draftId)) throw new Error("Invalid IMAP draft id.");
+		const imap = this.#createImap();
+		try {
+			await imap.connect();
+			const folders = await imap.list();
+			const drafts =
+				folders.find((folder) => folder.specialUse === "\\\\Drafts") ??
+				folders.find((folder) => folder.path.toLowerCase() === "drafts");
+			if (!drafts) throw new Error("The IMAP server does not advertise a Drafts folder.");
+			const lock = await imap.getMailboxLock(drafts.path);
+			try {
+				await imap.messageDelete(draftId, { uid: true });
+			} finally {
+				lock.release();
+			}
+			return { deleted: true };
+		} catch (error) {
+			throw errorForUser(error);
+		} finally {
+			if (imap.usable) await imap.logout().catch(() => {});
+		}
+	}
+
 	async saveDraft(input: {
 		to?: string | undefined;
 		subject: string;
