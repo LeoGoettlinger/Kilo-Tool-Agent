@@ -340,8 +340,6 @@ export class MailClient {
 			throw new Error("Draft content exceeds the allowed size.");
 		validateMailAttachments(input.attachments ?? []);
 		if (this.#provider === "microsoft") {
-			if (input.attachments?.length)
-				throw new Error("Adding attachments while updating an Outlook draft is not supported yet.");
 			const saved = await this.#request<{ id?: string }>(
 				`https://graph.microsoft.com/v1.0/me/messages/${encodeURIComponent(input.draftId)}`,
 				{
@@ -353,6 +351,19 @@ export class MailClient {
 					}),
 				},
 			);
+			for (const file of input.attachments ?? [])
+				await this.#request(
+					`https://graph.microsoft.com/v1.0/me/messages/${encodeURIComponent(input.draftId)}/attachments`,
+					{
+						method: "POST",
+						body: JSON.stringify({
+							"@odata.type": "#microsoft.graph.fileAttachment",
+							name: file.filename,
+							contentType: file.mimeType,
+							contentBytes: file.contentBase64,
+						}),
+					},
+				);
 			return { draftId: saved?.id ?? input.draftId };
 		}
 		const raw = buildRawMailMessage(input);

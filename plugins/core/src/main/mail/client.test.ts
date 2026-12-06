@@ -148,12 +148,23 @@ describe("MailClient", () => {
 		expect(request.mock.calls[1]?.[1]?.method).toBe("DELETE");
 	});
 
-	it("updates Outlook drafts using Graph PATCH", async () => {
+	it("updates Outlook drafts and adds file attachments through Graph", async () => {
 		const { mail, request } = client("microsoft", { id: "draft-2" });
 		await expect(
-			mail.updateDraft({ draftId: "draft-2", subject: "Updated", body: "New body" }),
+			mail.updateDraft({
+				draftId: "draft-2",
+				subject: "Updated",
+				body: "New body",
+				attachments: [{ filename: "note.txt", mimeType: "text/plain", contentBase64: "SGVsbG8=" }],
+			}),
 		).resolves.toEqual({ draftId: "draft-2" });
 		expect(request.mock.calls[0]?.[1]?.method).toBe("PATCH");
+		expect(request.mock.calls[1]?.[0]).toContain("/messages/draft-2/attachments");
+		expect(request.mock.calls[1]?.[1]?.method).toBe("POST");
+		expect(JSON.parse(String(request.mock.calls[1]?.[1]?.body))).toMatchObject({
+			name: "note.txt",
+			contentBytes: "SGVsbG8=",
+		});
 	});
 
 	it("saves a Gmail draft without an empty recipient header", async () => {
