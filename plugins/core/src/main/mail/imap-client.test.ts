@@ -96,6 +96,18 @@ describe("ImapMailClient", () => {
 		);
 	});
 
+	it("lists the newest headers from the IMAP Drafts folder", async () => {
+		const imap = fakeImap({
+			list: vi.fn(async () => [{ path: "Drafts", specialUse: "\\\\Drafts" }]),
+			search: vi.fn(async () => [1]),
+		});
+		const { mail } = client(imap);
+		await expect(mail.listDrafts()).resolves.toEqual([
+			{ draftId: "1", subject: "Hello", to: "me@example.com" },
+		]);
+		expect(imap.getMailboxLock).toHaveBeenCalledWith("Drafts", { readOnly: true });
+	});
+
 	it("rejects unsafe attachment names before contacting SMTP", async () => {
 		const { mail, smtp } = client();
 		await expect(

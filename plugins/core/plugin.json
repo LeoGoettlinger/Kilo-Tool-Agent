@@ -122,6 +122,7 @@
 				{ "id": "mail_search", "title": "Search email", "readOnly": true },
 				{ "id": "mail_read", "title": "Read email", "readOnly": true },
 				{ "id": "mail_send", "title": "Send email", "destructive": true },
+				{ "id": "mail_draft_list", "title": "List email drafts", "readOnly": true },
 				{ "id": "mail_draft_save", "title": "Save email draft", "destructive": true }
 			],
 			"kilo.core/tool-approval": [{ "id": "mail-policy" }],

@@ -282,6 +282,18 @@ export function activateMail(sdk: PluginSdk): void {
 	);
 	sdk.extensions.implement(
 		Tool,
+		"mail_draft_list",
+		defineTool({
+			description: "List recent drafts in the active email account without changing them.",
+			input: z.object({ limit: z.number().int().min(1).max(25).default(10) }),
+			run: async ({ limit }) => {
+				requiredAccount();
+				return (await client()).listDrafts(limit);
+			},
+		}),
+	);
+	sdk.extensions.implement(
+		Tool,
 		"mail_draft_save",
 		defineTool({
 			description:

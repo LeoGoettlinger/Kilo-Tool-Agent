@@ -7,6 +7,12 @@ import { randomUUID } from "node:crypto";
  */
 export type MailProvider = "google" | "microsoft";
 
+export interface MailDraft {
+	readonly draftId: string;
+	readonly subject: string;
+	readonly to: string;
+}
+
 export interface MailMessage {
 	readonly id: string;
 	readonly from: string;
@@ -284,6 +290,37 @@ export class MailClient {
 					}
 				: {}),
 		};
+	}
+
+	async listDrafts(limit = 10): Promise<MailDraft[]> {
+		const bounded = Math.max(1, Math.min(25, limit));
+		if (this.#provider === "microsoft") {
+			const result = await this.#request<{ value?: GraphMessage[] }>(
+				`https://graph.microsoft.com/v1.0/me/mailFolders/drafts/messages?$top=${bounded}&$select=id,subject,toRecipients`,
+			);
+			return (result.value ?? []).map((item) => ({
+				draftId: item.id,
+				subject: item.subject ?? "",
+				to:
+					item.toRecipients?.map((recipient) => recipient.emailAddress?.address ?? "").join(", ") ??
+					"",
+			}));
+		}
+		const result = await this.#request<{ drafts?: { id: string }[] }>(
+			`https://gmail.googleapis.com/gmail/v1/users/me/drafts?maxResults=${bounded}`,
+		);
+		return Promise.all(
+			(result.drafts ?? []).slice(0, bounded).map(async ({ id }) => {
+				const draft = await this.#request<{ id: string; message?: GoogleMessage }>(
+					`https://gmail.googleapis.com/gmail/v1/users/me/drafts/${encodeURIComponent(id)}?format=metadata&metadataHeaders=To&metadataHeaders=Subject`,
+				);
+				return {
+					draftId: draft.id,
+					subject: header(draft.message ?? { id: "" }, "Subject"),
+					to: header(draft.message ?? { id: "" }, "To"),
+				};
+			}),
+		);
 	}
 
 	async saveDraft(input: {

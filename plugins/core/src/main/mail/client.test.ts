@@ -96,6 +96,46 @@ describe("MailClient", () => {
 		expect(request).not.toHaveBeenCalled();
 	});
 
+	it("lists Gmail drafts and returns only draft headers", async () => {
+		const { mail, request } = client("google", {});
+		request
+			.mockResolvedValueOnce(new Response(JSON.stringify({ drafts: [{ id: "draft-1" }] })))
+			.mockResolvedValueOnce(
+				new Response(
+					JSON.stringify({
+						id: "draft-1",
+						message: {
+							id: "message-1",
+							payload: {
+								headers: [
+									{ name: "Subject", value: "Later" },
+									{ name: "To", value: "a@example.com" },
+								],
+							},
+						},
+					}),
+				),
+			);
+		await expect(mail.listDrafts()).resolves.toEqual([
+			{ draftId: "draft-1", subject: "Later", to: "a@example.com" },
+		]);
+	});
+
+	it("lists Microsoft Graph drafts", async () => {
+		const { mail } = client("microsoft", {
+			value: [
+				{
+					id: "draft-2",
+					subject: "Later",
+					toRecipients: [{ emailAddress: { address: "a@example.com" } }],
+				},
+			],
+		});
+		await expect(mail.listDrafts()).resolves.toEqual([
+			{ draftId: "draft-2", subject: "Later", to: "a@example.com" },
+		]);
+	});
+
 	it("saves a Gmail draft without an empty recipient header", async () => {
 		const { mail, request } = client("google", {
 			id: "draft-message",

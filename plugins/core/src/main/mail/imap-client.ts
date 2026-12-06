@@ -5,6 +5,7 @@ import {
 	buildRawMailMessage,
 	validateMailAttachments,
 	type MailAttachment,
+	type MailDraft,
 	type MailMessage,
 } from "./client";
 
@@ -196,6 +197,41 @@ export class ImapMailClient {
 							? `${body}\n[Message content truncated by Kilo.]`
 							: body,
 				};
+			} finally {
+				lock.release();
+			}
+		} catch (error) {
+			throw errorForUser(error);
+		} finally {
+			if (imap.usable) await imap.logout().catch(() => {});
+		}
+	}
+
+	async listDrafts(limit = 10): Promise<MailDraft[]> {
+		const bounded = Math.max(1, Math.min(25, limit));
+		const imap = this.#createImap();
+		try {
+			await imap.connect();
+			const folders = await imap.list();
+			const drafts =
+				folders.find((folder) => folder.specialUse === "\\Drafts") ??
+				folders.find((folder) => folder.path.toLowerCase() === "drafts");
+			if (!drafts) throw new Error("The IMAP server does not advertise a Drafts folder.");
+			const lock = await imap.getMailboxLock(drafts.path, { readOnly: true });
+			try {
+				const matches = await imap.search({ all: true }, { uid: true });
+				if (!matches?.length) return [];
+				const uids = matches.slice(-bounded).reverse();
+				const rows = await imap.fetchAll(
+					uids.join(","),
+					{ uid: true, envelope: true },
+					{ uid: true },
+				);
+				return rows.map((row) => ({
+					draftId: String(row.uid),
+					subject: row.envelope?.subject ?? "",
+					to: (row.envelope?.to ?? []).map((item) => asAddress(item)).join(", "),
+				}));
 			} finally {
 				lock.release();
 			}
