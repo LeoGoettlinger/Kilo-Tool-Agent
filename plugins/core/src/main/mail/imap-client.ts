@@ -220,7 +220,7 @@ export class ImapMailClient {
 			const lock = await imap.getMailboxLock(drafts.path, { readOnly: true });
 			try {
 				const matches = await imap.search({ all: true }, { uid: true });
-				if (!matches?.length) return [];
+				if (!Array.isArray(matches) || matches.length === 0) return [];
 				const uids = matches.slice(-bounded).reverse();
 				const rows = await imap.fetchAll(
 					uids.join(","),
