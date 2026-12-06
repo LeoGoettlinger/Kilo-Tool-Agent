@@ -99,7 +99,7 @@ describe("ImapMailClient", () => {
 
 	it("lists the newest headers from the IMAP Drafts folder", async () => {
 		const imap = fakeImap({
-			list: vi.fn(async () => [{ path: "Drafts", specialUse: "\\\\Drafts" }]),
+			list: vi.fn(async () => [{ path: "Drafts", specialUse: "\\Drafts" }]),
 			search: vi.fn(async () => [1]),
 		});
 		const { mail } = client(imap);
@@ -111,7 +111,7 @@ describe("ImapMailClient", () => {
 
 	it("deletes an IMAP draft by UID from the Drafts mailbox", async () => {
 		const imap = fakeImap({
-			list: vi.fn(async () => [{ path: "Drafts", specialUse: "\\\\Drafts" }]),
+			list: vi.fn(async () => [{ path: "Drafts", specialUse: "\\Drafts" }]),
 		});
 		const { mail } = client(imap);
 		await expect(mail.deleteDraft("42")).resolves.toEqual({ deleted: true });
@@ -121,14 +121,14 @@ describe("ImapMailClient", () => {
 
 	it("replaces an IMAP draft by appending before deleting the old UID", async () => {
 		const imap = fakeImap({
-			list: vi.fn(async () => [{ path: "Drafts", specialUse: "\\\\Drafts" }]),
+			list: vi.fn(async () => [{ path: "INBOX/Entwürfe", specialUse: "\\Drafts" }]),
 			append: vi.fn(async () => ({ uid: 8 })),
 		});
 		const { mail } = client(imap);
 		await expect(
 			mail.updateDraft({ draftId: "1", subject: "Updated", body: "Text" }),
 		).resolves.toEqual({ draftId: "8" });
-		expect(imap.append).toHaveBeenCalledWith("Drafts", expect.any(Buffer), ["\\\\Draft"]);
+		expect(imap.append).toHaveBeenCalledWith("INBOX/Entwürfe", expect.any(Buffer), ["\\Draft"]);
 		expect(imap.messageDelete).toHaveBeenCalledWith("1", { uid: true });
 	});
 

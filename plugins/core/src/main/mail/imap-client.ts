@@ -261,10 +261,10 @@ export class ImapMailClient {
 			await imap.connect();
 			const folders = await imap.list();
 			const drafts =
-				folders.find((folder) => folder.specialUse === "\\\\Drafts") ??
+				folders.find((folder) => folder.specialUse === "\\Drafts") ??
 				folders.find((folder) => folder.path.toLowerCase() === "drafts");
 			if (!drafts) throw new Error("The IMAP server does not advertise a Drafts folder.");
-			const appended = await imap.append(drafts.path, Buffer.from(raw, "utf8"), ["\\\\Draft"]);
+			const appended = await imap.append(drafts.path, Buffer.from(raw, "utf8"), ["\\Draft"]);
 			if (!appended) throw new Error("The IMAP server did not save the updated draft.");
 			const lock = await imap.getMailboxLock(drafts.path);
 			try {
@@ -287,7 +287,7 @@ export class ImapMailClient {
 			await imap.connect();
 			const folders = await imap.list();
 			const drafts =
-				folders.find((folder) => folder.specialUse === "\\\\Drafts") ??
+				folders.find((folder) => folder.specialUse === "\\Drafts") ??
 				folders.find((folder) => folder.path.toLowerCase() === "drafts");
 			if (!drafts) throw new Error("The IMAP server does not advertise a Drafts folder.");
 			const lock = await imap.getMailboxLock(drafts.path);
