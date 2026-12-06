@@ -150,6 +150,10 @@ describe("MailClient", () => {
 
 	it("updates Outlook drafts and adds file attachments through Graph", async () => {
 		const { mail, request } = client("microsoft", { id: "draft-2" });
+		request
+			.mockReset()
+			.mockResolvedValueOnce(new Response(JSON.stringify({ id: "draft-2" })))
+			.mockResolvedValueOnce(new Response(null, { status: 201 }));
 		await expect(
 			mail.updateDraft({
 				draftId: "draft-2",
