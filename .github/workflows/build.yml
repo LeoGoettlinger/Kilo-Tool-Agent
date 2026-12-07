@@ -79,7 +79,7 @@ jobs:
         if: startsWith(matrix.target, 'linux')
         run: |
           sudo apt-get update
-          sudo apt-get install --yes fakeroot libsecret-1-dev pkg-config rpm
+          sudo apt-get install --yes elfutils fakeroot flatpak-builder libsecret-1-dev pkg-config rpm
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
