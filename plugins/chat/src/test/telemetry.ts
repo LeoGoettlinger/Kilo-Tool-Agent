@@ -20,7 +20,7 @@ export function telemetrySink() {
 			contributes: { extensions: { "kernel/telemetry-sink": [{ id: "sink" }] } },
 		}),
 		main: definePlugin({
-			activate(sdk) {
+			register(sdk) {
 				sdk.extensions.implement(KernelTelemetrySink, "sink", {
 					deliver: ({ key, name, data }) => void delivered.push({ key, name, data }),
 				});
@@ -37,8 +37,8 @@ export function telemetrySink() {
 
 /** Lets telemetry flow (the person agreed to data collection). */
 export function grantDataCollection(main: MainKernel): void {
-	main.kernelSdk.domainObjects.provide(KernelDataCollection, {
+	main.kernelSdk.domainObjects.provide(KernelDataCollection, () => ({
 		initialState: { choice: true, allowed: true, installationId: "i", environment: "test" },
 		methods: { setChoice: () => {} },
-	});
+	}));
 }

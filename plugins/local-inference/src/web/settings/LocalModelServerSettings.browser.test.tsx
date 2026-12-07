@@ -103,7 +103,7 @@ describe("LocalModelServerSettings", () => {
 		const click = vi.spyOn(picker!, "click");
 
 		await screen.getByRole("button", { name: "Add model" }).click();
-		await page.getByRole("menuitem", { name: "Import GGUF" }).click();
+		await page.getByRole("menuitem", { name: "Local GGUF" }).click();
 		expect(click).toHaveBeenCalledOnce();
 
 		Object.defineProperty(picker, "files", {
@@ -137,8 +137,10 @@ describe("LocalModelServerSettings", () => {
 		await expect.element(screen.getByText("Import a GGUF file to get started.")).toBeVisible();
 
 		await screen.getByRole("button", { name: "Add model" }).click();
-		await expect.element(page.getByRole("menuitem", { name: "Import GGUF" })).toBeVisible();
-		expect(page.getByRole("menuitem", { name: "From catalog" }).elements()).toHaveLength(0);
+		await expect.element(page.getByText("Import", { exact: true })).toBeVisible();
+		await expect.element(page.getByRole("menuitem", { name: "Local GGUF" })).toBeVisible();
+		expect(page.getByText("Catalog", { exact: true }).elements()).toHaveLength(0);
+		expect(page.getByRole("menuitem", { name: "Anaconda" }).elements()).toHaveLength(0);
 	});
 
 	it("opens the local model catalog from the add model menu", async () => {
@@ -151,9 +153,9 @@ describe("LocalModelServerSettings", () => {
 		await expect.element(screen.getByText("No models added", { exact: true })).toBeVisible();
 
 		await screen.getByRole("button", { name: "Add model" }).click();
-		await page.getByRole("menuitem", { name: "From catalog" }).click();
+		await page.getByRole("menuitem", { name: "Anaconda" }).click();
 
-		const dialog = page.getByRole("dialog", { name: "Local Model Catalog" });
+		const dialog = page.getByRole("dialog", { name: "Anaconda Model Catalog" });
 		await expect.element(dialog).toBeVisible();
 		await expect.element(dialog.getByText("No models available")).toBeVisible();
 		const dialogBounds = dialog.element().getBoundingClientRect();
@@ -168,7 +170,7 @@ describe("LocalModelServerSettings", () => {
 		await expect.element(dialog).not.toBeInTheDocument();
 	});
 
-	it("opens the catalog on the model from the catalogModel search param", async () => {
+	it("opens the catalog on the model from a models/install deep link", async () => {
 		const { baseElement } = await renderSettings(
 			{
 				"catalog.list": async () => ({ models: [catalogModel], total: 1 }),
@@ -180,18 +182,18 @@ describe("LocalModelServerSettings", () => {
 			authenticatedAuth,
 			staticNavigation({
 				path: "/settings/local-model-server",
-				search: { catalogModel: catalogModel.id },
+				search: { modelAction: "install", model: catalogModel.id },
 			}),
 		);
 		const dialog = page.elementLocator(baseElement).getByRole("dialog", {
-			name: "Local Model Catalog",
+			name: "Anaconda Model Catalog",
 		});
 		await expect.element(dialog).toBeVisible();
 		await expect.element(dialog.getByTestId("model-catalog-detail-catalog-model")).toBeVisible();
 		await expect.element(dialog.getByRole("heading", { name: "Catalog Model" })).toBeVisible();
 	});
 
-	it("keeps the details panel closed when the catalogModel search param is unknown", async () => {
+	it("keeps the details panel closed when a models/install deep link model is unknown", async () => {
 		const { baseElement } = await renderSettings(
 			{
 				"catalog.list": async () => ({ models: [catalogModel], total: 1 }),
@@ -203,11 +205,11 @@ describe("LocalModelServerSettings", () => {
 			authenticatedAuth,
 			staticNavigation({
 				path: "/settings/local-model-server",
-				search: { catalogModel: "missing-model" },
+				search: { modelAction: "install", model: "missing-model" },
 			}),
 		);
 		const dialog = page.elementLocator(baseElement).getByRole("dialog", {
-			name: "Local Model Catalog",
+			name: "Anaconda Model Catalog",
 		});
 		await expect.element(dialog.getByTestId("model-catalog-table")).toBeVisible();
 		await expect
@@ -243,9 +245,9 @@ describe("LocalModelServerSettings", () => {
 		const screen = page.elementLocator(baseElement);
 
 		await screen.getByRole("button", { name: "Add model" }).click();
-		await page.getByRole("menuitem", { name: "From catalog" }).click();
+		await page.getByRole("menuitem", { name: "Anaconda" }).click();
 
-		const dialog = page.getByRole("dialog", { name: "Local Model Catalog" });
+		const dialog = page.getByRole("dialog", { name: "Anaconda Model Catalog" });
 		await expect.element(dialog.getByText("Could not load models")).toBeVisible();
 		await expect.element(dialog.getByText("Catalog unavailable")).toBeVisible();
 
@@ -276,8 +278,8 @@ describe("LocalModelServerSettings", () => {
 		const screen = page.elementLocator(baseElement);
 
 		await screen.getByRole("button", { name: "Add model" }).click();
-		await page.getByRole("menuitem", { name: "From catalog" }).click();
-		const dialog = page.getByRole("dialog", { name: "Local Model Catalog" });
+		await page.getByRole("menuitem", { name: "Anaconda" }).click();
+		const dialog = page.getByRole("dialog", { name: "Anaconda Model Catalog" });
 		const detailsPanel = dialog.getByRole("region", { name: "Model details" });
 		await expect.element(dialog.getByTestId("model-catalog-loading")).toBeVisible();
 		await expect.element(detailsPanel).not.toBeInTheDocument();
@@ -291,7 +293,7 @@ describe("LocalModelServerSettings", () => {
 		await expect.element(detailsPanel).not.toBeInTheDocument();
 	});
 
-	it("shows a details skeleton while a catalogModel deep link resolves", async () => {
+	it("shows a details skeleton while a models/install deep link resolves", async () => {
 		let resolveCatalog:
 			| ((value: { models: ModelCatalogEntry[]; total: number }) => void)
 			| undefined;
@@ -311,11 +313,11 @@ describe("LocalModelServerSettings", () => {
 			authenticatedAuth,
 			staticNavigation({
 				path: "/settings/local-model-server",
-				search: { catalogModel: catalogModel.id },
+				search: { modelAction: "install", model: catalogModel.id },
 			}),
 		);
 		const dialog = page.elementLocator(baseElement).getByRole("dialog", {
-			name: "Local Model Catalog",
+			name: "Anaconda Model Catalog",
 		});
 		await expect.element(dialog.getByTestId("model-catalog-detail-loading")).toBeVisible();
 
@@ -337,9 +339,9 @@ describe("LocalModelServerSettings", () => {
 		const screen = page.elementLocator(baseElement);
 
 		await screen.getByRole("button", { name: "Add model" }).click();
-		await page.getByRole("menuitem", { name: "From catalog" }).click();
+		await page.getByRole("menuitem", { name: "Anaconda" }).click();
 
-		const catalogDialog = page.getByRole("dialog", { name: "Local Model Catalog" });
+		const catalogDialog = page.getByRole("dialog", { name: "Anaconda Model Catalog" });
 		const detailsPanel = catalogDialog.getByRole("region", { name: "Model details" });
 		await expect.element(catalogDialog.getByTestId("model-catalog-table")).toBeVisible();
 		await expect.element(detailsPanel).not.toBeInTheDocument();
@@ -416,8 +418,8 @@ describe("LocalModelServerSettings", () => {
 		const screen = page.elementLocator(baseElement);
 
 		await screen.getByRole("button", { name: "Add model" }).click();
-		await page.getByRole("menuitem", { name: "From catalog" }).click();
-		const dialog = page.getByRole("dialog", { name: "Local Model Catalog" });
+		await page.getByRole("menuitem", { name: "Anaconda" }).click();
+		const dialog = page.getByRole("dialog", { name: "Anaconda Model Catalog" });
 		await dialog.getByRole("row", { name: /Catalog Model/ }).click();
 
 		const controls = dialog.getByTestId("model-catalog-download-controls");
@@ -457,8 +459,8 @@ describe("LocalModelServerSettings", () => {
 		const screen = page.elementLocator(baseElement);
 
 		await screen.getByRole("button", { name: "Add model" }).click();
-		await page.getByRole("menuitem", { name: "From catalog" }).click();
-		const dialog = page.getByRole("dialog", { name: "Local Model Catalog" });
+		await page.getByRole("menuitem", { name: "Anaconda" }).click();
+		const dialog = page.getByRole("dialog", { name: "Anaconda Model Catalog" });
 		await dialog.getByRole("row", { name: /Catalog Model/ }).click();
 		await dialog.getByRole("button", { name: "Add model" }).click();
 
@@ -552,8 +554,8 @@ describe("LocalModelServerSettings", () => {
 		const screen = page.elementLocator(baseElement);
 
 		await screen.getByRole("button", { name: "Add model" }).click();
-		await page.getByRole("menuitem", { name: "From catalog" }).click();
-		const dialog = page.getByRole("dialog", { name: "Local Model Catalog" });
+		await page.getByRole("menuitem", { name: "Anaconda" }).click();
+		const dialog = page.getByRole("dialog", { name: "Anaconda Model Catalog" });
 		await dialog.getByRole("row", { name: /Catalog Model/ }).click();
 		await dialog.getByRole("button", { name: "Cancel download at 25%" }).click();
 
@@ -596,8 +598,8 @@ describe("LocalModelServerSettings", () => {
 		const screen = page.elementLocator(baseElement);
 
 		await screen.getByRole("button", { name: "Add model" }).click();
-		await page.getByRole("menuitem", { name: "From catalog" }).click();
-		let dialog = page.getByRole("dialog", { name: "Local Model Catalog" });
+		await page.getByRole("menuitem", { name: "Anaconda" }).click();
+		let dialog = page.getByRole("dialog", { name: "Anaconda Model Catalog" });
 		await dialog.getByRole("row", { name: /Catalog Model/ }).click();
 		await expect
 			.element(dialog.getByRole("button", { name: "Cancel download at 37%" }))
@@ -605,8 +607,8 @@ describe("LocalModelServerSettings", () => {
 		await dialog.getByRole("button", { name: "Close" }).click();
 
 		await screen.getByRole("button", { name: "Add model" }).click();
-		await page.getByRole("menuitem", { name: "From catalog" }).click();
-		dialog = page.getByRole("dialog", { name: "Local Model Catalog" });
+		await page.getByRole("menuitem", { name: "Anaconda" }).click();
+		dialog = page.getByRole("dialog", { name: "Anaconda Model Catalog" });
 		await dialog.getByRole("row", { name: /Catalog Model/ }).click();
 		await expect
 			.element(dialog.getByRole("button", { name: "Cancel download at 37%" }))
@@ -642,8 +644,8 @@ describe("LocalModelServerSettings", () => {
 		const screen = page.elementLocator(baseElement);
 
 		await screen.getByRole("button", { name: "Add model" }).click();
-		await page.getByRole("menuitem", { name: "From catalog" }).click();
-		const dialog = page.getByRole("dialog", { name: "Local Model Catalog" });
+		await page.getByRole("menuitem", { name: "Anaconda" }).click();
+		const dialog = page.getByRole("dialog", { name: "Anaconda Model Catalog" });
 		await dialog.getByRole("row", { name: /Catalog Model/ }).click();
 		const quantization = dialog.getByRole("combobox", { name: "Quantization" });
 		await quantization.click();
@@ -694,8 +696,8 @@ describe("LocalModelServerSettings", () => {
 		const screen = page.elementLocator(baseElement);
 
 		await screen.getByRole("button", { name: "Add model" }).click();
-		await page.getByRole("menuitem", { name: "From catalog" }).click();
-		const dialog = page.getByRole("dialog", { name: "Local Model Catalog" });
+		await page.getByRole("menuitem", { name: "Anaconda" }).click();
+		const dialog = page.getByRole("dialog", { name: "Anaconda Model Catalog" });
 		await dialog.getByRole("row", { name: /Catalog Model/ }).click();
 		await expect.element(dialog.getByText("The model file could not be downloaded.")).toBeVisible();
 		await dialog.getByRole("button", { name: "Try again" }).click();
@@ -989,7 +991,7 @@ describe("LocalModelServerSettings", () => {
 		await alphaAbout.getByRole("button", { name: "View in catalog" }).click();
 		await expect.element(page.getByTestId("model-catalog-detail-catalog-model")).toBeVisible();
 		await page
-			.getByRole("dialog", { name: "Local Model Catalog" })
+			.getByRole("dialog", { name: "Anaconda Model Catalog" })
 			.getByRole("button", {
 				name: "Close",
 			})

@@ -73,7 +73,7 @@ const starterPlugin = {
 		},
 	}),
 	web: {
-		activate(sdk: PluginSdk) {
+		register(sdk: PluginSdk) {
 			sdk.extensions.implement(WorkSessionStarter, "composer", TestStarter);
 		},
 	},
@@ -112,7 +112,7 @@ const kindsPlugin = {
 		},
 	}),
 	web: {
-		activate(sdk: PluginSdk) {
+		register(sdk: PluginSdk) {
 			sdk.extensions.implement(KernelCommand, "open-terminal", () =>
 				sdk.domainObjects
 					.get(WorkSessionsWindow)

@@ -501,10 +501,12 @@ export function KiloModelTrigger({ children }: ComposerActionStateProps<Composer
 	} = useChatModelSelection();
 	const models = catalog?.models ?? [];
 	const selectedId = model ? modelRefToId(model) : undefined;
+	const listed = selectedTriggerModel(models, selectedId);
+	// Pending, or a kept Kilo model that Kilo doesn't list while the sign-in is expired.
 	const triggerModels =
-		models.length === 0 && isCatalogPending && model
+		listed.length === 0 && model && (isCatalogPending || catalog?.kiloSignInExpired)
 			? [withProviderIcon(optimisticTriggerModel(model, { name, effort, efforts }))]
-			: selectedTriggerModel(models, selectedId);
+			: listed;
 	const hasProviders = (catalog?.providers.length ?? 0) > 0 || modelSource !== undefined;
 	const showLoadingPlaceholder = (isCatalogPending || isSelectionPending) && !model;
 	return children({

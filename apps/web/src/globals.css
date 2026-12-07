@@ -9,7 +9,6 @@
 @import "@fontsource-variable/manrope";
 @import "@fontsource-variable/source-code-pro";
 @import "shadcn/tailwind.css";
-@import "tw-shimmer";
 
 /* Palette tokens (surfaces, text, accent, status, sidebar, charts) come from
    the selected app theme (APP_THEMES in app-themes.ts), injected as
@@ -75,6 +74,34 @@
 		/* Let Electron vibrancy / mica show through the app shell. */
 		@apply text-foreground m-0 min-h-screen min-w-80 bg-transparent font-sans;
 	}
+	/*
+	 * While a modal is open, the layer behind it blurs — both `#root` behind the
+	 * first modal and any parent modal behind a nested or stacked modal. This is
+	 * a `filter` on the layer itself, not a `backdrop-filter` on the overlay:
+	 * over transparent areas vibrancy shows through (the sidebar), backdrop-filter
+	 * smears text into a halo instead of blurring it. Dialogs portal to <body>,
+	 * outside #root; `DialogContent` and `AlertDialogContent` stamp
+	 * `data-modal-behind` on `#root` and lower stacked modals instead of using
+	 * broad `:has()` selectors on `body`, and `#root` avoids animating `filter`
+	 * across the full viewport.
+	 */
+	[data-slot="dialog-content"],
+	[data-slot="alert-dialog-content"] {
+		transition: filter 150ms ease-out;
+	}
+	#root[data-modal-behind],
+	[data-slot="dialog-content"][data-modal-behind],
+	[data-slot="alert-dialog-content"][data-modal-behind],
+	[data-slot="dialog-content"][data-nested-dialog-open],
+	[data-slot="alert-dialog-content"][data-nested-dialog-open] {
+		filter: blur(6px);
+	}
+	@media (prefers-reduced-motion: reduce) {
+		[data-slot="dialog-content"],
+		[data-slot="alert-dialog-content"] {
+			transition: none;
+		}
+	}
 	button:not(:disabled, [role="checkbox"], [role="radio"]),
 	[role="button"]:not(:disabled) {
 		@apply cursor-pointer;
@@ -129,7 +156,9 @@ html {
 	padding-top: calc(3rem - var(--shell-titlebar-height));
 }
 
-@custom-variant dark (&:is([data-theme="dark"] *));
+/* A subtree may take another scheme than the app (the Focus reader's reading
+   theme): `dark:` stops at a light subtree inside the dark app. */
+@custom-variant dark (&:is([data-theme="dark"] *):not(:is([data-theme="light"], [data-theme="light"] *)));
 
 @custom-variant data-open (&:where([data-state="open"], [data-open]:not([data-open="false"])));
 

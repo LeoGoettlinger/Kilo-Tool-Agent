@@ -13,7 +13,8 @@ const asRecord = (value: unknown): Record<string, unknown> | null =>
 export function messageHasInFlightActivity(parts: readonly StatusPart[]): boolean {
 	return parts.some(
 		(part) =>
-			(part.type === "tool-call" || part.type === "reasoning") && part.status?.type === "running",
+			(part.type === "tool-call" || part.type === "reasoning") &&
+			(part.status?.type === "running" || part.status?.type === "requires-action"),
 	);
 }
 

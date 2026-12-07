@@ -72,23 +72,25 @@ purifier.addHook("uponSanitizeAttribute", (_node, attribute) => {
 });
 
 export function sanitizeMermaidSvg(svg: string): DocumentFragment {
-	return purifier.sanitize(svg, {
-		USE_PROFILES: { svg: true },
-		RETURN_DOM_FRAGMENT: true,
-		ALLOW_DATA_ATTR: false,
-		FORBID_TAGS: [
-			"style",
-			"foreignObject",
-			"a",
-			"image",
-			"use",
-			"animate",
-			"animateMotion",
-			"animateTransform",
-			"set",
-		],
-		FORBID_ATTR: ["href", "xlink:href"],
-	});
+	return (
+		purifier.sanitize(svg, {
+			USE_PROFILES: { svg: true },
+			RETURN_DOM_FRAGMENT: true,
+			ALLOW_DATA_ATTR: false,
+			FORBID_TAGS: [
+				"style",
+				"foreignObject",
+				"a",
+				"image",
+				"use",
+				"animate",
+				"animateMotion",
+				"animateTransform",
+				"set",
+			],
+			FORBID_ATTR: ["href", "xlink:href"],
+		}) ?? document.createDocumentFragment()
+	);
 }
 
 export function mountMermaid(

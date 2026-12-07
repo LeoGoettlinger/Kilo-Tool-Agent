@@ -34,7 +34,7 @@ const viewsPlugin = {
 		},
 	}),
 	web: definePlugin({
-		activate(sdk: PluginSdk) {
+		register(sdk: PluginSdk) {
 			sdk.extensions.implement(WorkSessionsView, "timeline", {
 				component: ({ focus, openWorkSession, detached }: WorkSessionsViewProps) => (
 					<div data-qa-id="timeline">

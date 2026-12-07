@@ -32,197 +32,39 @@ concurrency:
 
 jobs:
   publish:
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: ${{ matrix.timeout_minutes }}
-    environment: ${{ inputs.release_track == 'stable' && 'production' || 'preview' }}
+    # The packaging workers have a distinct OIDC identity from the release finalizer.
+    uses: ./.github/workflows/publish_signed.yml
     permissions:
+      actions: read
       id-token: write
       contents: read
-    strategy:
-      fail-fast: ${{ inputs.fail_fast }}
-      # `target` names the uploaded artifact; `os` selects per-OS setup steps.
-      # Forge builds for the runner's own arch, so each arch needs a native runner.
-      matrix:
-        include:
-          - target: mac
-            os: mac
-            runner: blacksmith-6vcpu-macos-latest
-            timeout_minutes: 90
-          - target: windows
-            os: windows
-            runner: blacksmith-8vcpu-windows-2025
-            timeout_minutes: 60
-          - target: windows-arm64
-            os: windows
-            runner: windows-11-vs2026-arm
-            timeout_minutes: 90
-          - target: linux
-            os: linux
-            runner: blacksmith-4vcpu-ubuntu-2404
-            timeout_minutes: 60
-          - target: linux-arm64
-            os: linux
-            runner: blacksmith-4vcpu-ubuntu-2404-arm
-            timeout_minutes: 60
-    env:
-      NODE_AUTH_TOKEN: ${{ secrets.ANACONDA_PACKAGES_TOKEN }}
-      RELEASE_TRACK: ${{ inputs.release_track }}
-      RELEASE_VERSION: ${{ inputs.release_version }}
-      PREVIEW_BUILD_TIME: ${{ inputs.preview_build_time }}
-      UPDATE_PUBLISH_URL: ${{ vars.UPDATE_PUBLISH_URL }}
-      UPDATE_PUBLISH_URL_PREVIEW: ${{ vars.UPDATE_PUBLISH_URL_PREVIEW }}
-      UPDATE_PUBLISH_URL_STABLE: ${{ vars.UPDATE_PUBLISH_URL_STABLE }}
-      UPDATE_S3_BUCKET: ${{ vars.UPDATE_S3_BUCKET }}
-      AWS_REGION: ${{ vars.AWS_REGION }}
-      AZURE_KEY_VAULT_URI: ${{ secrets.AZURE_KEY_VAULT_URI }}
-      AZURE_CERT_NAME: ${{ secrets.AZURE_CERT_NAME }}
-      SENTRY_ORG: ${{ vars.SENTRY_ORG }}
-      # Service IDs for official builds (see docs/releases.md); not committed.
-      VITE_SENTRY_DSN: ${{ vars.VITE_SENTRY_DSN }}
-      VITE_BRIDGE_SENTRY_DSN: ${{ vars.VITE_BRIDGE_SENTRY_DSN }}
-      VITE_LAUNCHDARKLY_CLIENT_SIDE_ID: ${{ vars.VITE_LAUNCHDARKLY_CLIENT_SIDE_ID }}
-      VITE_POSTHOG_KEY: ${{ vars.VITE_POSTHOG_KEY }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Require service configuration
-        uses: ./.github/actions/require-service-config
-
-      - name: Setup Node and pnpm
-        uses: ./.github/actions/setup-node-pnpm
-        with:
-          pnpm-cache: "false"
-
-      - name: Install Linux maker prerequisites
-        if: matrix.os == 'linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes build-essential fakeroot libsecret-1-dev pkg-config rpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Align release package versions
-        run: pnpm --filter @kilo-desktop/desktop exec tsx config/desktop-version.ts
-
-      - name: Refresh release lockfile
-        run: pnpm install --lockfile-only --ignore-scripts
-
-      - uses: ./.github/actions/cache-electron-rebuild
-
-      # Signing material is loaded after dependency install so package install
-      # scripts never run with the certificate, notarization key or Azure login.
-      - name: Setup macOS code signing
-        if: matrix.os == 'mac'
-        uses: ./.github/actions/setup-macos-codesign
-        with:
-          certificate_base64: ${{ secrets.OSX_BUILD_CERTIFICATE_BASE64 }}
-          certificate_password: ${{ secrets.OSX_P12_PASSWORD }}
-          notarization_key: ${{ secrets.OSX_NOTARIZATION_KEY }}
-          notarization_key_id: ${{ secrets.OSX_NOTARIZATION_KEY_ID }}
-          notarization_key_issuer: ${{ secrets.OSX_NOTARIZATION_KEY_ISSUER }}
-
-      - name: Setup Windows code signing
-        if: matrix.os == 'windows'
-        uses: ./.github/actions/setup-windows-codesign
-        with:
-          client_id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant_id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription_id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-          key_vault_uri: ${{ secrets.AZURE_KEY_VAULT_URI }}
-          cert_name: ${{ secrets.AZURE_CERT_NAME }}
-
-      - name: Build release candidate
-        env:
-          # Source-map upload; both the `production` and `preview` environments
-          # must define it, or that track's Sentry stack traces stay minified.
-          # Step-scoped so dependency install scripts never see it.
-          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
-        run: pnpm --filter @kilo-desktop/desktop run publish -- --dry-run
-
-      - name: Smoke-test updater payload
-        if: matrix.os != 'linux'
-        run: pnpm --filter @kilo-desktop/desktop run release:smoke
-
-      # Assumed only now so dependency install scripts and the build never run
-      # with write access to the update buckets.
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@416c15366b69fd69e1df1513e25ba57af8e11d5f
-        with:
-          aws-region: ${{ vars.AWS_REGION != '' && vars.AWS_REGION || 'us-east-1' }}
-          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
-
-      - name: Publish tested release candidate
-        run: pnpm --filter @kilo-desktop/desktop exec tsx config/run-packaging.ts publish --from-dry-run
-
-      - name: Upload release artifacts
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: release-${{ matrix.target }}
-          path: apps/desktop/out/make/**
-          if-no-files-found: error
-          retention-days: 7
-
-      # Hands the exact signed app tree to the sbom job. tar keeps the .app
-      # bundle's symlinks and modes, which upload-artifact drops. continue-on-error keeps
-      # SBOM non-blocking: a failure here must not fail this leg, which on
-      # Stable (fail_fast) would cancel the other platforms mid-publish.
-      - name: Archive packaged app for SBOM
-        if: inputs.generate_sbom
-        continue-on-error: true
-        shell: bash
-        env:
-          # macOS tar otherwise adds AppleDouble ._* entries for xattrs.
-          COPYFILE_DISABLE: "1"
-        run: |
-          set -euo pipefail
-          PACKAGED_DIR=$(find apps/desktop/out -mindepth 1 -maxdepth 1 -type d \
-            \( -name "*-darwin-*" -o -name "*-win32-*" -o -name "*-linux-*" \) | head -n1)
-          [[ -n "$PACKAGED_DIR" ]] || { echo "::error::no packaged app directory found under apps/desktop/out"; exit 1; }
-          # Workspace-relative on purpose: Git Bash's GNU tar reads a Windows
-          # path like D:\a\_temp\x.tar as a remote host:file archive.
-          mkdir -p sbom-input
-          tar -cf sbom-input/packaged.tar -C "$(dirname "$PACKAGED_DIR")" "$(basename "$PACKAGED_DIR")"
-          # Already stamped by "Align release package versions", so Preview
-          # SBOMs carry the full Preview version.
-          node -p "require('./apps/desktop/package.json').version" > sbom-input/version
-
-      - name: Upload packaged app for SBOM
-        if: inputs.generate_sbom
-        continue-on-error: true
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: packaged-${{ matrix.target }}
-          path: sbom-input/
-          if-no-files-found: error
-          # Long enough to "Re-run failed jobs" on the sbom job after a weekend.
-          retention-days: 3
+    with:
+      release_track: ${{ inputs.release_track }}
+      release_version: ${{ inputs.release_version }}
+      preview_build_time: ${{ inputs.preview_build_time }}
+      fail_fast: ${{ inputs.fail_fast }}
+      generate_sbom: ${{ inputs.generate_sbom }}
 
   # Untrusted by design: runs third-party tools (Syft, Trivy, @electron/asar)
-  # fetched at run time, with no secrets and a read-only token. Even without
-  # secrets, any step here can upload workflow artifacts under any name, so
-  # nothing published may consume what this job produces: release runs in
-  # parallel and only downloads publish's exact artifact names, and
-  # attach-sbom (our own steps only) accepts nothing but correctly named SBOM
-  # files for the trusted release tag. Non-blocking: a failed leg only leaves
-  # SBOMs off the release. Recover with "Re-run failed jobs" while the
-  # packaged-* artifacts are retained; it reruns sbom and attach-sbom only.
+  # fetched at run time, with no secrets and a read-only token, but with artifact access;
+  # nothing published may consume what this job produces. Run it only after the
+  # finalizer has collected the package artifacts. SBOM failures are non-blocking.
   sbom:
-    needs: publish
-    if: ${{ !cancelled() && inputs.generate_sbom }}
+    needs: release
+    if: ${{ !cancelled() && inputs.generate_sbom && needs.release.result == 'success' && needs.release.outputs.sbom_targets != '' }}
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 30
     permissions:
       contents: read
     strategy:
       fail-fast: false
-      # Keep in sync with the publish matrix.
       matrix:
-        target: [mac, windows, windows-arm64, linux, linux-arm64]
+        include: ${{ fromJSON(needs.release.outputs.sbom_targets) }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Download packaged app
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -255,30 +97,90 @@ jobs:
       - name: Upload SBOMs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: sbom-${{ matrix.target }}
+          name: sbom-${{ needs.release.outputs.sbom_attempt }}-${{ matrix.target }}
+          overwrite: true
           path: |
             ${{ steps.sbom.outputs.cyclonedx-path }}
             ${{ steps.sbom.outputs.spdx-path }}
           if-no-files-found: error
           retention-days: 7
 
+  # Installs release-finalizer dependencies without write permissions, OIDC, or
+  # environment access, then hands a digest-verified archive to `release`.
+  prepare_release:
+    needs: [publish]
+    if: ${{ !cancelled() && (inputs.release_track == 'preview' || needs.publish.result == 'success') }}
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      deps_artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      deps_sha256: ${{ steps.archive.outputs.sha256 }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node and pnpm
+        uses: ./.github/actions/setup-node-pnpm
+        with:
+          pnpm-cache: "false"
+
+      - name: Install release tooling dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile --ignore-scripts --config.sideEffectsCache=false --filter '@kilo-desktop/desktop...'
+          for forge_bin in node_modules/@electron-forge/cli/dist/electron-forge.js apps/desktop/node_modules/@electron-forge/cli/dist/electron-forge.js; do
+            if [[ -f "$forge_bin" ]]; then
+              chmod 755 "$forge_bin"
+            fi
+          done
+
+      - name: Archive installed dependencies
+        id: archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t dirs < <(find . -maxdepth 4 -name node_modules -type d ! -path '*/node_modules/*/node_modules*' | LC_ALL=C sort)
+          [[ ${#dirs[@]} -gt 0 ]] || { echo "::error::no node_modules directories found"; exit 1; }
+          archive="$RUNNER_TEMP/release-node-modules.tar.gz"
+          tar -czf "$archive" "${dirs[@]}"
+          sha256=$(sha256sum "$archive" | cut -d' ' -f1)
+          printf 'sha256=%s\n' "$sha256" >> "$GITHUB_OUTPUT"
+
+      - name: Upload installed dependencies
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-node-modules-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/release-node-modules.tar.gz
+          compression-level: 0
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 1
+
   release:
-    # Must not depend on sbom: it collects and publishes artifacts before any
-    # untrusted scanner runs. Known gap: re-running this job after sbom has run
-    # trusts publish's artifacts by name only, and a compromised scanner could
-    # have replaced them. Prefer a fresh release run over re-running release.
-    needs: publish
-    if: ${{ !cancelled() }}
+    # Do not trust artifact names or any output written by a smoke/SBOM runner.
+    needs: [publish, prepare_release]
+    if: ${{ !cancelled() && needs.prepare_release.result == 'success' && (inputs.release_track == 'preview' || needs.publish.result == 'success') }}
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 30
     environment: ${{ inputs.release_track == 'stable' && 'production' || 'preview' }}
     permissions:
+      actions: read
       id-token: write
       contents: write
     outputs:
       tag: ${{ steps.publish.outputs.tag }}
+      release_id: ${{ steps.publish.outputs.release_id }}
+      make_latest: ${{ steps.publish.outputs.make_latest }}
+      sbom_targets: ${{ steps.stage.outputs.sbom_targets }}
+      # Reuse this attempt for SBOM-only retries; a new finalization needs new scans.
+      sbom_attempt: ${{ github.run_attempt }}
     env:
-      NODE_AUTH_TOKEN: ${{ secrets.ANACONDA_PACKAGES_TOKEN }}
       RELEASE_TRACK: ${{ inputs.release_track }}
       RELEASE_VERSION: ${{ inputs.release_version }}
       PREVIEW_BUILD_TIME: ${{ inputs.preview_build_time }}
@@ -290,54 +192,91 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
+      # Installs Node and the sha256-verified pnpm binary only (no package install);
+      # electron-forge checks `pnpm --version` during `publish --from-make`.
       - name: Setup Node and pnpm
         uses: ./.github/actions/setup-node-pnpm
         with:
           pnpm-cache: "false"
 
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      # Exact publish-matrix names, never a release-* wildcard: everything
-      # downloaded here is published, and S3 trusts it by file extension.
-      # Missing names are skipped, so a partial Preview still publishes.
-      - name: Download release artifacts
+      - name: Download installed dependencies
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: release-{mac,windows,windows-arm64,linux,linux-arm64}
-          path: release-artifacts
+          artifact-ids: ${{ needs.prepare_release.outputs.deps_artifact_id }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/release-deps
 
-      # Assumed after dependency install so install scripts never hold bucket
-      # write access.
+      - name: Verify and extract installed dependencies
+        shell: bash
+        env:
+          EXPECTED_SHA256: ${{ needs.prepare_release.outputs.deps_sha256 }}
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/release-deps/release-node-modules.tar.gz"
+          [[ -f "$archive" && ! -L "$archive" ]] || { echo "::error::missing release dependencies archive"; exit 1; }
+          actual=$(sha256sum "$archive" | cut -d' ' -f1)
+          [[ -n "$EXPECTED_SHA256" && "$actual" == "$EXPECTED_SHA256" ]] \
+            || { echo "::error::release dependencies digest mismatch: got $actual, expected ${EXPECTED_SHA256:-none}"; exit 1; }
+          tar -xzf "$archive"
+          printf '%s\n%s\n' "$GITHUB_WORKSPACE/apps/desktop/node_modules/.bin" "$GITHUB_WORKSPACE/node_modules/.bin" >> "$GITHUB_PATH"
+
+      - name: Verify and stage pinned releases
+        id: stage
+        working-directory: apps/desktop
+        env:
+          RELEASE_MAC_PIN: ${{ needs.publish.outputs.mac }}
+          RELEASE_WINDOWS_PIN: ${{ needs.publish.outputs.windows }}
+          RELEASE_WINDOWS_ARM64_PIN: ${{ needs.publish.outputs.windows_arm64 }}
+          RELEASE_LINUX_PIN: ${{ needs.publish.outputs.linux }}
+          RELEASE_LINUX_ARM64_PIN: ${{ needs.publish.outputs.linux_arm64 }}
+        run: tsx config/stage-release.ts
+
+      # Assumed after staging pinned releases; package installation ran in prepare_release.
       - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@416c15366b69fd69e1df1513e25ba57af8e11d5f
+        uses: aws-actions/configure-aws-credentials@8d5ef864865e3413d35dfb24a39631c6d584c1b3
         with:
           aws-region: ${{ vars.AWS_REGION != '' && vars.AWS_REGION || 'us-east-1' }}
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
 
-      - name: Create GitHub release and publish track aliases
-        id: publish
-        run: pnpm --filter @kilo-desktop/desktop exec tsx config/publish-track-release.ts
+      - name: Publish verified update feeds
+        working-directory: apps/desktop
+        env:
+          KILO_FORGE_PUBLISH_FROM_MAKE: "true"
+        run: tsx config/run-packaging.ts publish --from-make
 
-  # Attaches the sbom job's output to the published GitHub release. Only our
+      - name: Create the draft GitHub release and publish track aliases
+        id: publish
+        working-directory: apps/desktop
+        env:
+          PUBLISHED_SBOM_TARGETS: ${{ steps.stage.outputs.sbom_targets }}
+        run: tsx config/publish-track-release.ts
+
+  # Attaches the sbom job's output to the draft GitHub release. Only our
   # own steps run here (no checkout, no environment, no AWS); the tag comes
   # from the trusted release job, and every file must be a valid-JSON SBOM
-  # named for that exact version or nothing is uploaded. Never touches S3.
+  # named for that exact version or nothing is uploaded. Never touches S3, and
+  # refuses to run once the release published, because immutable releases
+  # freeze a published release's assets.
   attach-sbom:
     needs: [release, sbom]
-    if: ${{ !cancelled() && inputs.generate_sbom && needs.release.result == 'success' }}
+    if: ${{ !cancelled() && inputs.generate_sbom && needs.release.result == 'success' && needs.release.outputs.sbom_targets != '' }}
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 10
     permissions:
       contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.release.outputs.sbom_targets) }}
     steps:
       - name: Download SBOMs
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: sbom-{mac,windows,windows-arm64,linux,linux-arm64}
-          path: ${{ runner.temp }}/sboms
-          merge-multiple: true
+          pattern: sbom-${{ needs.release.outputs.sbom_attempt }}-${{ matrix.target }}
+          path: ${{ runner.temp }}/sboms/${{ matrix.target }}
 
       - name: Attach SBOMs to the GitHub release
         shell: bash
@@ -345,14 +284,25 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ needs.release.outputs.tag }}
+          RELEASE_ID: ${{ needs.release.outputs.release_id }}
+          SBOM_TARGET: ${{ matrix.target }}
+          SBOM_PLATFORM: ${{ matrix.platform }}
         run: |
           set -euo pipefail
           [[ "$RELEASE_TAG" == v* ]] || { echo "::error::release job reported no tag"; exit 1; }
-          SBOM_DIR="$RUNNER_TEMP/sboms"
+          [[ "$RELEASE_ID" =~ ^[0-9]+$ ]] || { echo "::error::$RELEASE_TAG has no release id"; exit 1; }
+          # GET /releases/tags/{tag} returns 404 for drafts, so look up by release id.
+          RELEASE_INFO=$(gh api "repos/$GH_REPO/releases/$RELEASE_ID" --jq '"\(.tag_name) \(.draft)"')
+          read -r FOUND_TAG DRAFT <<< "$RELEASE_INFO"
+          [[ "$FOUND_TAG" == "$RELEASE_TAG" ]] \
+            || { echo "::error::release $RELEASE_ID has tag $FOUND_TAG, expected $RELEASE_TAG"; exit 1; }
+          [[ "$DRAFT" == "true" ]] \
+            || { echo "::error::$RELEASE_TAG already published; immutable releases cannot accept SBOMs"; exit 1; }
+          SBOM_DIR="$RUNNER_TEMP/sboms/$SBOM_TARGET"
           mkdir -p "$SBOM_DIR"
           VERSION="${RELEASE_TAG#v}"
           ESCAPED_VERSION=$(printf '%s' "$VERSION" | sed 's/[.]/\\./g')
-          NAME_PATTERN="^kilo-desktop_${ESCAPED_VERSION}_(darwin|win32|linux)-(x64|arm64)\\.sbom\\.(cyclonedx|spdx)\\.json$"
+          NAME_PATTERN="^kilo-desktop_${ESCAPED_VERSION}_${SBOM_PLATFORM}\.sbom\.(cyclonedx|spdx)\.json$"
           ASSETS=()
           while IFS= read -r -d '' entry; do
             name=$(basename "$entry")
@@ -366,3 +316,50 @@ jobs:
             exit 0
           fi
           gh release upload "$RELEASE_TAG" "${ASSETS[@]}" --clobber
+
+  # The one step that makes the release public, and the last write of the run.
+  # GitHub immutable releases freeze the tag and every asset at publication, so
+  # every upload and delete above has to finish first. A release that is already
+  # published is a hard failure: nothing here may change it.
+  publish-release:
+    needs: [release, attach-sbom]
+    if: ${{ !cancelled() && needs.release.result == 'success' && needs.release.outputs.tag != '' }}
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Publish the draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.release.outputs.tag }}
+          RELEASE_ID: ${{ needs.release.outputs.release_id }}
+          MAKE_LATEST: ${{ needs.release.outputs.make_latest }}
+          SBOM_EXPECTED: ${{ inputs.generate_sbom }}
+          SBOM_STATUS: ${{ needs.attach-sbom.result }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" == v* ]] || { echo "::error::release job reported no tag"; exit 1; }
+          [[ "$RELEASE_ID" =~ ^[0-9]+$ ]] || { echo "::error::$RELEASE_TAG has no release id"; exit 1; }
+          [[ "$MAKE_LATEST" == "true" || "$MAKE_LATEST" == "false" ]] \
+            || { echo "::error::release job reported no latest flag"; exit 1; }
+          # SBOM attachment stays non-blocking, as before, but say so out loud:
+          # publication freezes whatever is attached at that moment.
+          if [[ "$SBOM_EXPECTED" == "true" && "$SBOM_STATUS" != "success" ]]; then
+            echo "::warning::SBOM attachment ended as $SBOM_STATUS; publishing $RELEASE_TAG without any SBOM it did not upload."
+          fi
+          # GET /releases/tags/{tag} returns 404 for drafts, so look up by release id.
+          RELEASE_INFO=$(gh api "repos/$GH_REPO/releases/$RELEASE_ID" --jq '"\(.tag_name) \(.draft)"')
+          read -r FOUND_TAG DRAFT <<< "$RELEASE_INFO"
+          [[ "$FOUND_TAG" == "$RELEASE_TAG" ]] \
+            || { echo "::error::release $RELEASE_ID has tag $FOUND_TAG, expected $RELEASE_TAG"; exit 1; }
+          [[ "$DRAFT" == "true" ]] \
+            || { echo "::error::$RELEASE_TAG already published; immutable releases cannot be changed"; exit 1; }
+          gh api --method PATCH "repos/$GH_REPO/releases/$RELEASE_ID" \
+            -F draft=false -f make_latest="$MAKE_LATEST" > /dev/null
+          PUBLISHED_INFO=$(gh api "repos/$GH_REPO/releases/$RELEASE_ID" --jq '"\(.draft) \(.html_url)"')
+          read -r DRAFT URL <<< "$PUBLISHED_INFO"
+          [[ "$DRAFT" == "false" ]] || { echo "::error::$RELEASE_TAG is still a draft"; exit 1; }
+          echo "Published $RELEASE_TAG: $URL" | tee -a "$GITHUB_STEP_SUMMARY"

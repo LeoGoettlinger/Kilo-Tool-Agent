@@ -42,6 +42,17 @@ function documentAppearance(): TerminalAppearance {
 	};
 }
 
+/**
+ * Whether `frame` has already navigated past its initial `about:blank` document.
+ * `contentDocument` returns `null` once a cross-origin document commits (without
+ * throwing) and the same-origin `Document` otherwise; posting with a cross-origin
+ * targetOrigin while still at `about:blank` logs a browser console error.
+ */
+function isFramePastInitialBlank(frame: HTMLIFrameElement): boolean {
+	const document = frame.contentDocument;
+	return document === null || document.URL !== "about:blank";
+}
+
 function terminalThemeFromApp(appearance: TerminalAppearance, pane: HTMLElement | null) {
 	const styles = getComputedStyle(document.documentElement);
 	const scrollbarThumb = styles.getPropertyValue("--app-scrollbar-thumb").trim();
@@ -99,6 +110,7 @@ export function TerminalView({ workSessionId, pane, workspaceId, directory }: Pa
 	// State, not a ref: the frame remounts when frameKey changes and effects follow the new element.
 	const [frame, setFrame] = useState<HTMLIFrameElement | null>(null);
 	const connectedIdentityRef = useRef<TerminalIdentity | null>(null);
+	const connectedWindowRef = useRef<WeakRef<Window> | null>(null);
 	const appearance: TerminalAppearance = theme ?? documentAppearance();
 	const appearanceRef = useLatestRef(appearance);
 	const terminalId = pane.id;
@@ -126,10 +138,24 @@ export function TerminalView({ workSessionId, pane, workspaceId, directory }: Pa
 
 	useEffect(() => {
 		if (!available || frameSrc === undefined || !frame) return;
+		// Resumed from a hidden `<Activity>` while this exact browsing context is
+		// already connected: leave the live terminal untouched.
+		if (frame.contentWindow && connectedWindowRef.current?.deref() === frame.contentWindow) return;
 		const frameUrl = new URL(frameSrc);
 		const frameOrigin = `${frameUrl.protocol}//${frameUrl.host}`;
 		let port: MessagePort | null = null;
 		let transferred = false;
+
+		const ping = () => {
+			if (transferred) return;
+			const frameWindow = frame.contentWindow;
+			if (!frameWindow || connectedWindowRef.current?.deref() === frameWindow) return;
+			if (!isFramePastInitialBlank(frame)) return;
+			frameWindow.postMessage(
+				{ type: "terminal:ping", protocolVersion: TERMINAL_PROTOCOL_VERSION },
+				frameOrigin,
+			);
+		};
 
 		const onMessage = (event: MessageEvent<unknown>) => {
 			const frameWindow = frame.contentWindow;
@@ -159,6 +185,7 @@ export function TerminalView({ workSessionId, pane, workspaceId, directory }: Pa
 					[port],
 				);
 				transferred = true;
+				connectedWindowRef.current = new WeakRef(frameWindow);
 				connectedIdentityRef.current = { sessionId: terminalSessionId, terminalId };
 				setConnectionError(null);
 			} catch (error) {
@@ -169,8 +196,13 @@ export function TerminalView({ workSessionId, pane, workspaceId, directory }: Pa
 		};
 
 		window.addEventListener("message", onMessage);
+		frame.addEventListener("load", ping);
+		// If the iframe already loaded while effects were disconnected (e.g. hidden
+		// under `<Activity>`), its initial `terminal:ready` was missed; ask it to re-announce.
+		ping();
 		return () => {
 			window.removeEventListener("message", onMessage);
+			frame.removeEventListener("load", ping);
 			if (!transferred) port?.close();
 		};
 	}, [

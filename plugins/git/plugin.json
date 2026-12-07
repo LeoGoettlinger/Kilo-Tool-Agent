@@ -10,6 +10,7 @@
 		"kilo.core/chats": "optional",
 		"kilo.core/generation": "optional",
 		"kilo.core/models": "optional",
+		"kilo.core/server": "optional",
 		"kilo.core/tool": "optional",
 		"kilo.work-sessions/workspaces": "optional",
 		"kilo.work-sessions/file-watcher": "optional",
@@ -24,13 +25,18 @@
 		"kilo.work-sessions/new-work-session-option": "optional",
 		"kilo.work-sessions/workspace-source": "optional",
 		"kilo.work-sessions/opener": "optional",
+		"kilo.work-sessions/session-cleanup": "optional",
+		"kilo.work-sessions/session-cleanup-rule": "optional",
+		"kilo.work-sessions/cleanup-section": "optional",
 		"kilo.chat/composer": "optional",
 		"kilo.chat/composer-action": "optional",
 		"kilo.shell/theme": "optional",
 		"kilo.shell/notifications": "optional",
+		"kilo.shell/setting": "optional",
 		"kernel/windows": "optional",
 		"kernel/os": "optional",
-		"kernel/clipboard": "optional"
+		"kernel/clipboard": "optional",
+		"kernel/system": "optional"
 	},
 	"permissions": {
 		"protocols": ["kilo-git"],
@@ -63,6 +69,21 @@
 			"id": "github-repositories",
 			"home": "main",
 			"description": "Repositories the signed-in GitHub CLI user can reach, for cloning."
+		},
+		{
+			"id": "branch-namer",
+			"home": "main",
+			"description": "Automatically names new worktree branches from the session's first prompt."
+		},
+		{
+			"id": "worktree-cleanup",
+			"home": "main",
+			"description": "Which automatic worktree cleanup rules apply, and after how many days."
+		},
+		{
+			"id": "window",
+			"home": "renderer",
+			"description": "This window's git query cache invalidation and active pull-request directories."
 		}
 	],
 	"contributes": {
@@ -209,6 +230,129 @@
 				{
 					"id": "pull-request-content-generated",
 					"name": "Pull Request Content Generated"
+				}
+			],
+			"kilo.work-sessions/session-cleanup-rule": [
+				{
+					"id": "pull-request-merged",
+					"title": "When pull request is merged",
+					"description": "Clean up a session once its pull request is merged.",
+					"configurable": true,
+					"defaultEnabled": false,
+					"priority": 30
+				},
+				{
+					"id": "pull-request-closed",
+					"title": "When pull request is closed",
+					"description": "Clean up a session when its pull request is closed without merging.",
+					"configurable": true,
+					"defaultEnabled": false,
+					"priority": 20
+				},
+				{
+					"id": "pull-request-keep",
+					"title": "Keep sessions with an open pull request",
+					"description": "Skip inactive sessions while their pull request is still open.",
+					"configurable": true,
+					"defaultEnabled": false,
+					"parent": "kilo.work-sessions/inactive"
+				},
+				{
+					"id": "pull-request-pending",
+					"title": "Wait for pull requests",
+					"description": "Wait until pull request status is checked before cleaning up.",
+					"configurable": false,
+					"parent": "kilo.git/pull-request-keep"
+				}
+			],
+			"kilo.work-sessions/cleanup-section": [
+				{
+					"id": "worktrees",
+					"title": "Worktrees",
+					"description": "Free disk space by clearing unused worktrees. Uncommitted changes, branches, and chat history are never deleted.",
+					"priority": 50,
+					"when": {
+						"all": ["kernel/desktop", "kernel/flag:session-cleanup"]
+					}
+				}
+			],
+			"kilo.shell/setting": [
+				{
+					"id": "pull-request-merged",
+					"title": "When pull request is merged",
+					"section": "kilo.work-sessions/cleanup",
+					"keywords": ["archive", "delete", "cleanup", "sessions", "pull request", "pr", "merged"],
+					"when": {
+						"all": ["kernel/flag:session-cleanup"]
+					}
+				},
+				{
+					"id": "pull-request-closed",
+					"title": "When pull request is closed",
+					"section": "kilo.work-sessions/cleanup",
+					"keywords": ["archive", "delete", "cleanup", "sessions", "pull request", "pr", "closed"],
+					"when": {
+						"all": ["kernel/flag:session-cleanup"]
+					}
+				},
+				{
+					"id": "worktree-delete-merged",
+					"title": "Delete merged worktrees",
+					"section": "kilo.work-sessions/cleanup",
+					"keywords": ["delete", "worktrees", "cleanup", "remove", "merged", "pull request", "pr"],
+					"when": {
+						"all": ["kernel/desktop", "kernel/flag:session-cleanup"]
+					}
+				},
+				{
+					"id": "worktree-delete-on-session-delete",
+					"title": "Delete worktrees for deleted sessions",
+					"section": "kilo.work-sessions/cleanup",
+					"keywords": ["delete", "worktrees", "cleanup", "remove", "deleted", "sessions"],
+					"when": {
+						"all": ["kernel/desktop", "kernel/flag:session-cleanup"]
+					}
+				},
+				{
+					"id": "worktree-delete-archived",
+					"title": "Delete worktrees for archived sessions",
+					"section": "kilo.work-sessions/cleanup",
+					"keywords": ["delete", "worktrees", "cleanup", "remove", "archived", "sessions", "days"],
+					"when": {
+						"all": ["kernel/desktop", "kernel/flag:session-cleanup"]
+					}
+				},
+				{
+					"id": "worktree-delete-inactive",
+					"title": "Delete inactive worktrees",
+					"section": "kilo.work-sessions/cleanup",
+					"keywords": [
+						"delete",
+						"worktrees",
+						"cleanup",
+						"remove",
+						"inactive",
+						"idle",
+						"sessions",
+						"days"
+					],
+					"when": {
+						"all": ["kernel/desktop", "kernel/flag:session-cleanup"]
+					}
+				}
+			],
+			"kernel/service": [
+				{
+					"id": "worktree-cleanup",
+					"title": "Automatic worktree cleanup",
+					"kind": "daemon",
+					"startOn": "activation",
+					"restart": {
+						"policy": "on-failure"
+					},
+					"when": {
+						"all": ["kernel/flag:session-cleanup"]
+					}
 				}
 			]
 		}

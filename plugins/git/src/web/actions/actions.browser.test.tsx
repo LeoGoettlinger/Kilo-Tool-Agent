@@ -303,6 +303,37 @@ describe("the open work session's repository actions", () => {
 		},
 	);
 
+	it("show a pre-commit hook failure in full and add it to the chat on request", async () => {
+		const details = `husky - pre-commit script failed (code 1)\n${"lint: error\n".repeat(40)}`;
+		const { host, inserted } = await renderActions(
+			repository({
+				commit: () => {
+					throw new KernelError("BUSINESS", details);
+				},
+			}),
+		);
+
+		await primary().click();
+
+		const dialog = page.getByRole("dialog", { name: "Unable to commit" });
+		await expect.element(dialog).toBeVisible();
+		expect(dialog.element().querySelector("pre")?.textContent).toBe(details);
+		await page.getByRole("button", { name: "Fix in chat" }).click();
+
+		await vi.waitFor(
+			() =>
+				expect(inserted).toEqual([
+					{
+						workSessionId: "wses_1",
+						text: `Git error output:\n${details}\n\nHelp me diagnose and fix the Git commit failure above in ${ROOT}.`,
+					},
+				]),
+			WAIT,
+		);
+		await expect.element(dialog).not.toBeInTheDocument();
+		expect(host.calls("push")).toEqual([]);
+	});
+
 	it("never probe branches outside a repository", async () => {
 		const { host } = await renderActions(
 			repository({ repositoryType: () => ({ kind: "missing" as const }), status: () => null }),

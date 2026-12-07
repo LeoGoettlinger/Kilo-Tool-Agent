@@ -52,7 +52,7 @@ function isCudaDevice(name: string, vendor: string): boolean {
 }
 
 function isUnifiedGpu(name: string): boolean {
-	return name === "DGX Spark" || name === "Ryzen AI MAX+ 395";
+	return name === "DGX Spark" || name === "RTX Spark N1X" || name === "Ryzen AI MAX+ 395";
 }
 
 interface GraphicsCandidate {

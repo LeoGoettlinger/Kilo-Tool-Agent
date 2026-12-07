@@ -3,7 +3,6 @@ import {
 	KernelError,
 	mainHost,
 	type DomainObjectHandle,
-	type DomainObjectProvider,
 	type ObjectRef,
 	type PluginEntry,
 	type PluginSdk,
@@ -67,7 +66,7 @@ function sameObject(a: ObjectRef | undefined, b: ObjectRef) {
  */
 export function createBrowserMainEntry(options: BrowserMainOptions = {}): PluginEntry {
 	return definePlugin({
-		activate(sdk) {
+		register(sdk) {
 			const host = options.host ? options.host(sdk) : mainHost(sdk).browser;
 			const windows = options.windows ?? process.platform === "win32";
 			let panes: PanesHandle | null = null;
@@ -102,9 +101,32 @@ export function createBrowserMainEntry(options: BrowserMainOptions = {}): Plugin
 			};
 
 			if (host) host.serveLocalFiles(createLocalFileAuthorizer(sdk));
-			const pages: DomainObjectProvider<typeof BrowserPages> = sdk.domainObjects.provide(
-				BrowserPages,
-				{
+			let views: BrowserViews | undefined;
+			const required = () => {
+				if (!views || !host) throw new KernelError("UNAVAILABLE", UNAVAILABLE);
+				return { views, host };
+			};
+			sdk.domainObjects.provide(BrowserPages, (ctx) => {
+				views = host
+					? new BrowserViews(host, {
+							changed: (page) => {
+								ctx.setState({
+									pages: {
+										...ctx.state.pages,
+										[pageKey(page.workSessionId, page.paneId)]: page,
+									},
+								});
+								followPage(page);
+							},
+							removed: (workSessionId, paneId) => {
+								const { [pageKey(workSessionId, paneId)]: _removed, ...rest } = ctx.state.pages;
+								ctx.setState({ pages: rest });
+							},
+						})
+					: undefined;
+				ctx.onDispose(() => views?.dispose());
+
+				return {
 					initialState: { pages: {} },
 					methods: {
 						prepare: () => {
@@ -130,71 +152,47 @@ export function createBrowserMainEntry(options: BrowserMainOptions = {}): Plugin
 							required().views.run(workSessionId, paneId, command);
 						},
 					},
-				},
-			);
-			const views = host
-				? new BrowserViews(host, {
-						changed: (page) => {
-							pages.setState({
-								pages: {
-									...pages.state.pages,
-									[pageKey(page.workSessionId, page.paneId)]: page,
-								},
-							});
-							followPage(page);
-						},
-						removed: (workSessionId, paneId) => {
-							const { [pageKey(workSessionId, paneId)]: _removed, ...rest } = pages.state.pages;
-							pages.setState({ pages: rest });
-						},
-					})
-				: undefined;
-			const required = () => {
-				if (!views || !host) throw new KernelError("UNAVAILABLE", UNAVAILABLE);
-				return { views, host };
-			};
-
-			sdk.onDispose(() => views?.dispose());
-
-			sdk.onDispose(
-				sdk.domainObjects.track(Panes, {
-					added: (handle) => {
-						panes = handle;
-						const stopOpened = handle.on("opened", ({ workSessionId, pane }) => {
-							if (pane.kind !== BROWSER_PANE_KIND || pane.metadata[BROWSER_PANE_METADATA.url]) {
-								return;
-							}
-							const title = pane.object ? titleOfObject(pane.object) : undefined;
-							if (!title) return;
-							void handle.methods
-								.update({ workSessionId, paneId: pane.id, title })
-								.catch((error: unknown) =>
-									sdk.logger.warn("Could not title a browser pane", error),
+					start() {
+						ctx.domainObjects.track(Panes, {
+							added: (handle) => {
+								panes = handle;
+								const stopOpened = handle.on("opened", ({ workSessionId, pane }) => {
+									if (pane.kind !== BROWSER_PANE_KIND || pane.metadata[BROWSER_PANE_METADATA.url]) {
+										return;
+									}
+									const title = pane.object ? titleOfObject(pane.object) : undefined;
+									if (!title) return;
+									void handle.methods
+										.update({ workSessionId, paneId: pane.id, title })
+										.catch((error: unknown) =>
+											ctx.logger.warn("Could not title a browser pane", error),
+										);
+								});
+								const stopClosed = handle.on("closed", ({ workSessionId, pane }) => {
+									if (pane.kind === BROWSER_PANE_KIND) views?.close(workSessionId, pane.id);
+								});
+								ctx.onDispose(() => {
+									stopOpened();
+									stopClosed();
+								});
+							},
+							removed: () => {
+								panes = null;
+							},
+						});
+						ctx.domainObjects.track(WorkSessions, {
+							added: (handle) => {
+								ctx.onDispose(
+									handle.on("deleted", ({ workSession }) =>
+										views?.closeWorkSession(workSession.id),
+									),
 								);
-						});
-						const stopClosed = handle.on("closed", ({ workSessionId, pane }) => {
-							if (pane.kind === BROWSER_PANE_KIND) views?.close(workSessionId, pane.id);
-						});
-						sdk.onDispose(() => {
-							stopOpened();
-							stopClosed();
+							},
+							removed: () => {},
 						});
 					},
-					removed: () => {
-						panes = null;
-					},
-				}),
-			);
-			sdk.onDispose(
-				sdk.domainObjects.track(WorkSessions, {
-					added: (handle) => {
-						sdk.onDispose(
-							handle.on("deleted", ({ workSession }) => views?.closeWorkSession(workSession.id)),
-						);
-					},
-					removed: () => {},
-				}),
-			);
+				};
+			});
 
 			implementOpenTool(sdk);
 		},

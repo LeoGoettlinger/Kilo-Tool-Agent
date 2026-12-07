@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-import type { DomainObjectHandle, PluginSdk } from "@kilo-desktop/kernel";
+import type { DomainObjectAccess, DomainObjectHandle, PluginSdk } from "@kilo-desktop/kernel";
 import { toast } from "@kilo-desktop/ui/components/sonner";
 
 import {
@@ -48,7 +48,7 @@ type BoardHandle = DomainObjectHandle<typeof Board>;
  * falls back to the saved board.
  */
 export function createBoardStore(
-	sdk: PluginSdk,
+	sdk: Pick<PluginSdk, "onDispose"> & { readonly domainObjects: DomainObjectAccess },
 	createId: () => string = () => crypto.randomUUID(),
 ): BoardStore {
 	const listeners = new Set<() => void>();

@@ -4,6 +4,7 @@ import type { AiProvider } from "@kilo-desktop/plugin-core/contracts";
 
 import {
 	aiProviderSourceLabel,
+	filterAiProviders,
 	groupAiProviders,
 	isEnvironmentSourced,
 	POPULAR_AI_PROVIDER_IDS,
@@ -57,25 +58,49 @@ describe("groupAiProviders", () => {
 		expect(ids(popular)).toEqual([]);
 	});
 
-	it("offers popular AI providers that aren't connected, in their own order", () => {
-		const { listed, popular } = groupAiProviders(
+	it("offers popular AI providers in their own order and every other unconnected provider by priority then name", () => {
+		const { listed, popular, other } = groupAiProviders(
 			byId(
 				provider("vercel", "Vercel", { connected: false }),
 				provider("anthropic", "Anthropic", { connected: false }),
 				provider("openai", "OpenAI"),
 				provider("groq", "Groq", { connected: false }),
+				provider("mistral", "Mistral", { connected: false, priority: 1 }),
+				provider("cohere", "Cohere", { connected: false }),
+				provider("anaconda-desktop", "Anaconda Desktop", { connected: false, priority: 0 }),
 			),
 			new Set(),
 		);
 		expect(ids(listed)).toEqual(["openai"]);
 		expect(ids(popular)).toEqual(["anthropic", "vercel"]);
+		expect(ids(other)).toEqual(["mistral", "cohere", "groq"]);
+		expect(POPULAR_AI_PROVIDER_IDS[0]).toBe("amazon-bedrock");
+		expect(POPULAR_AI_PROVIDER_IDS).not.toContain("deepseek");
 		expect(POPULAR_AI_PROVIDER_IDS).not.toContain("kilo");
 	});
 });
 
+describe("filterAiProviders", () => {
+	it("matches by name, id, or description case-insensitively", () => {
+		const list = [
+			provider("amazon-bedrock", "Amazon Bedrock", {
+				connected: false,
+				description: "AWS foundation models",
+			}),
+			provider("groq", "Groq", { connected: false }),
+		];
+		expect(ids(filterAiProviders(list, "bedrock"))).toEqual(["amazon-bedrock"]);
+		expect(ids(filterAiProviders(list, "AWS"))).toEqual(["amazon-bedrock"]);
+		expect(ids(filterAiProviders(list, "groq"))).toEqual(["groq"]);
+		expect(ids(filterAiProviders(list, "   "))).toEqual(["amazon-bedrock", "groq"]);
+	});
+});
+
 describe("aiProviderSourceLabel", () => {
-	it("labels stored keys, env vars, custom endpoints and autoloaded credentials distinctly", () => {
+	it("labels stored keys, OAuth/ChatGPT, env vars, custom endpoints and autoloaded credentials distinctly", () => {
 		expect(aiProviderSourceLabel({ source: "api" })).toBe("API key");
+		expect(aiProviderSourceLabel({ id: "openai", source: "oauth" })).toBe("ChatGPT");
+		expect(aiProviderSourceLabel({ id: "github-copilot", source: "oauth" })).toBe("OAuth");
 		expect(aiProviderSourceLabel({ source: "env" })).toBe("Environment Variables");
 		expect(aiProviderSourceLabel({ source: "custom" })).toBe("Custom");
 		expect(aiProviderSourceLabel({ source: "config" })).toBe("System credentials");
@@ -88,6 +113,7 @@ describe("isEnvironmentSourced", () => {
 		expect(isEnvironmentSourced({ source: "env" })).toBe(true);
 		expect(isEnvironmentSourced({ source: "config" })).toBe(true);
 		expect(isEnvironmentSourced({ source: "api" })).toBe(false);
+		expect(isEnvironmentSourced({ source: "oauth" })).toBe(false);
 		expect(isEnvironmentSourced({ source: "custom" })).toBe(false);
 	});
 });

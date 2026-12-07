@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest";
 
-import { revealInFileManagerLabel } from "./reveal-in-file-manager";
+import { fileManagerName, revealInFileManagerLabel } from "./reveal-in-file-manager";
+
+describe("fileManagerName", () => {
+	it.each([
+		["MacIntel", "Finder"],
+		["Win32", "File Explorer"],
+		["Linux x86_64", "Files"],
+		["", "Files"],
+	])("names the native file manager for %j", (platform, name) => {
+		expect(fileManagerName(platform)).toBe(name);
+	});
+});
 
 describe("revealInFileManagerLabel", () => {
 	it.each([

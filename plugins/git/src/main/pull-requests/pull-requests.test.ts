@@ -92,7 +92,7 @@ async function boot(
 	const lookups = options.lookups ?? new FakeLookups();
 	const host = await bootGitMain({
 		entry: definePlugin({
-			activate: (sdk) => void activatePullRequests(sdk, { source: lookups }),
+			register: (sdk) => void activatePullRequests(sdk, { source: lookups }),
 		}),
 		core: null,
 		workSessions: options.withoutWorkSessions ? null : { workSessions: options.sessions ?? [] },
@@ -216,7 +216,7 @@ describe("kilo.git/pull-requests", () => {
 		expect(Object.keys(host.state().byDirectory)).toEqual(["/app"]);
 	});
 
-	it("drops a closed window's report, pausing until a window is visible again", async () => {
+	it("drops a closed window's report and syncs again when a window becomes visible", async () => {
 		const lookups = new FakeLookups();
 		lookups.answers.set("/app", snapshot({ branch: "main", pullRequest: null }));
 		const host = await boot({ sessions: [session("local")], lookups });

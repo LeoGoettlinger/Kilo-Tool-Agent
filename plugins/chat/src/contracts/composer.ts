@@ -335,8 +335,8 @@ const workSessionTarget = z.object({
 });
 
 /**
- * This window's composers. `focus` and `insert` open the work session's
- * agent pane if it isn't shown; `startChat` starts a new work session with
+ * This window's composers. `focus`, `insert` and `insertMention` open the
+ * work session's agent pane if it isn't shown; `startChat` starts a new work session with
  * an agent pane, as the New Session page does, with the text in its
  * composer for the person to send. Unsent text lives in `kilo.chat/drafts`.
  */
@@ -349,6 +349,19 @@ export const Composer = defineDomainObject({
 		focus: method(workSessionTarget, nothing),
 		/** Adds text after what the composer holds. */
 		insert: method(workSessionTarget.extend({ text: z.string() }), nothing),
+		/**
+		 * Adds a mention chip after what the composer holds, as if picked from
+		 * the source's menu: `source` is a `composer-mention` contribution's
+		 * key (`kilo.files/files`) and `id` what its `resolve` takes.
+		 */
+		insertMention: method(
+			workSessionTarget.extend({
+				source: z.string().min(1),
+				id: z.string().min(1),
+				label: z.string().min(1),
+			}),
+			nothing,
+		),
 		startChat: method(
 			z.object({ text: z.string(), workspaceId: z.string().min(1).nullable().optional() }),
 			z.object({ workSessionId: z.string() }),

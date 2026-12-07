@@ -85,7 +85,7 @@ describe("kilo.anaconda manifest", () => {
 	it("links the account to the identity and contributes Anaconda's model catalog", () => {
 		expect(contributions("kernel/linked-account")).toEqual([{ id: ANACONDA_LINKED_ACCOUNT }]);
 		expect(contributions("kilo.local-inference/model-catalog")).toEqual([
-			{ id: ANACONDA_MODEL_CATALOG, title: "Anaconda" },
+			{ id: ANACONDA_MODEL_CATALOG, title: "Anaconda", icon: "anaconda" },
 		]);
 	});
 });

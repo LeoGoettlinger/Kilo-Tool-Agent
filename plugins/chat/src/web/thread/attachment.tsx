@@ -1,4 +1,4 @@
-import { type FC } from "react";
+import { useState, type FC } from "react";
 import { CircleAlertIcon, FileTextIcon, XIcon } from "lucide-react";
 import {
 	AttachmentPrimitive,
@@ -9,7 +9,6 @@ import {
 } from "@assistant-ui/react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
-import { Avatar, AvatarImage, AvatarFallback } from "@kilo-desktop/ui/components/avatar";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import { useFileObjectUrl } from "./file-object-url";
@@ -21,10 +20,13 @@ const useAttachmentFile = () =>
 		s.attachment.type === "image" ? (s.attachment.file ?? undefined) : undefined,
 	);
 
+// The object URL only exists once its subscription commits, so the inline
+// data covers the first frame (a just-sent message would otherwise paint an
+// empty tile).
 const useAttachmentSrc = () => {
 	const file = useAttachmentFile();
 	const src = useAuiState((s) =>
-		s.attachment.type === "image" && !s.attachment.file
+		s.attachment.type === "image"
 			? s.attachment.content?.find((part) => part.type === "image")?.image
 			: undefined,
 	);
@@ -50,20 +52,31 @@ const useAttachmentLightbox = (gallery: boolean) => {
 	return useLightboxItem(input, { gallery });
 };
 
+/**
+ * A plain `<img>`, not a loading-state avatar: sending remounts the tile as
+ * the message swaps ids, and an avatar shows its fallback icon for a frame on
+ * every mount, even for an image the browser already has decoded.
+ */
 const AttachmentThumb: FC = () => {
 	const src = useAttachmentSrc();
+	const [failedSrc, setFailedSrc] = useState<string | null>(null);
 
-	return (
-		<Avatar className="aui-attachment-tile-avatar h-full w-full rounded-none after:hidden">
-			<AvatarImage
-				src={src}
-				alt="Attachment preview"
-				className="aui-attachment-tile-image rounded-none object-cover"
-			/>
-			<AvatarFallback className="rounded-none">
+	if (!src || failedSrc === src) {
+		return (
+			<span className="flex size-full items-center justify-center">
 				<FileTextIcon className="aui-attachment-tile-fallback-icon text-muted-foreground/80 size-6 stroke-[1.5]" />
-			</AvatarFallback>
-		</Avatar>
+			</span>
+		);
+	}
+	return (
+		<img
+			src={src}
+			alt="Attachment preview"
+			decoding="sync"
+			draggable={false}
+			onError={() => setFailedSrc(src)}
+			className="aui-attachment-tile-image size-full object-cover"
+		/>
 	);
 };
 

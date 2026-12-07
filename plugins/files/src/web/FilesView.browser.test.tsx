@@ -3,6 +3,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import type { FileChange } from "@kilo-desktop/plugin-work-sessions/contracts";
+import {
+	fileManagerName,
+	revealInFileManagerLabel,
+} from "@kilo-desktop/ui/lib/reveal-in-file-manager";
 
 import { FILE_OBJECT_TYPE } from "../contracts/panes.js";
 import {
@@ -140,6 +144,10 @@ const handlers = (): DocumentMethods => ({
 	}),
 	listExternalEditors: async () => ({ editors: ["cursor", "vscode"] }),
 	openExternalEditor: async () => ({ opened: true }),
+	rename: async ({ relativePath, newName }) => ({
+		relativePath: [...relativePath.split("/").slice(0, -1), newName].join("/"),
+	}),
+	trash: async () => ({ trashed: true }),
 	write: async () => ({ status: "saved", revision: "b".repeat(64) }),
 	gitStatus: async () => null,
 });
@@ -530,7 +538,7 @@ describe("FilesView", () => {
 		);
 	});
 
-	it("ignores persisted file metadata from outside the current workspace", async () => {
+	it("shows an error instead of reading persisted file metadata from outside the current workspace", async () => {
 		const service = handlers();
 		const list = vi.fn(service.list);
 		const read = vi.fn(service.read);
@@ -547,6 +555,13 @@ describe("FilesView", () => {
 		expect(list).not.toHaveBeenCalled();
 		expect(document.querySelector('[data-qa-id="files-tree"]')).toBeNull();
 		expect(document.querySelector('[data-qa-id="files-breadcrumb"]')).toBeNull();
+		await expect
+			.element(
+				page
+					.getByTestId("files-file-error")
+					.getByText("This file is outside the current workspace."),
+			)
+			.toBeVisible();
 	});
 
 	it("does not show a folder selector for a single-folder workspace", async () => {
@@ -1257,6 +1272,78 @@ describe("FilesView", () => {
 		expect(localStorage.getItem("files.preferredExternalEditor")).toBe("vscode");
 	});
 
+	describe("revealing the file in the OS file manager", () => {
+		it("lists the file manager after the editors and reveals the file, remembering the choice", async () => {
+			const host = await renderView(handlers(), filePane("src/index.ts"), { desktop: true });
+
+			await page.getByTestId("files-external-editor-menu").click();
+			const item = page.getByTestId("files-external-editor-file-manager");
+			await expect.element(item).toHaveTextContent(fileManagerName());
+			await item.click();
+
+			await vi.waitFor(() => expect(host.revealed).toEqual(["/workspace/src/index.ts"]));
+			expect(localStorage.getItem("files.preferredExternalEditor")).toBe("file-manager");
+		});
+
+		it("reveals from the primary button once the file manager is preferred", async () => {
+			localStorage.setItem("files.preferredExternalEditor", "file-manager");
+			const host = await renderView(handlers(), filePane("src/index.ts"), { desktop: true });
+
+			const openButton = page.getByTestId("files-open-external-editor");
+			await expect.element(openButton).toHaveAccessibleName(revealInFileManagerLabel());
+			await openButton.click();
+
+			await vi.waitFor(() => expect(host.revealed).toEqual(["/workspace/src/index.ts"]));
+		});
+
+		it("offers the file manager when no editor is installed", async () => {
+			const host = await renderView(
+				{ ...handlers(), listExternalEditors: async () => ({ editors: [] }) },
+				filePane("src/index.ts"),
+				{ desktop: true },
+			);
+
+			await page.getByTestId("files-external-editor-menu").click();
+			await expect.element(page.getByTestId("files-external-editor-file-manager")).toBeVisible();
+			await expect
+				.element(page.getByRole("menuitem", { name: "No installed editors found" }))
+				.not.toBeInTheDocument();
+			await userEvent.keyboard("{Escape}");
+			await page.getByTestId("files-open-external-editor").click();
+
+			await vi.waitFor(() => expect(host.revealed).toEqual(["/workspace/src/index.ts"]));
+		});
+
+		it("is not offered outside the desktop app, where a stored choice falls back to an editor", async () => {
+			localStorage.setItem("files.preferredExternalEditor", "file-manager");
+			await renderView(handlers(), filePane("src/index.ts"));
+
+			await expect
+				.element(page.getByTestId("files-open-external-editor"))
+				.toHaveAccessibleName("Open file in Cursor");
+			await page.getByTestId("files-external-editor-menu").click();
+			await expect.element(page.getByRole("menuitem", { name: "VS Code" })).toBeVisible();
+			await expect
+				.element(page.getByTestId("files-external-editor-file-manager"))
+				.not.toBeInTheDocument();
+		});
+
+		it("shows an inline error when the file can't be revealed", async () => {
+			await renderView(handlers(), filePane("src/index.ts"), {
+				desktop: true,
+				revealFails: "The file could not be shown in the file manager.",
+			});
+
+			await page.getByTestId("files-external-editor-menu").click();
+			await page.getByTestId("files-external-editor-file-manager").click();
+
+			await expect
+				.element(page.getByTestId("files-external-editor-error"))
+				.toHaveTextContent("The file could not be shown in the file manager.");
+			expect(localStorage.getItem("files.preferredExternalEditor")).toBeNull();
+		});
+	});
+
 	it("opens a file in the default preferred editor", async () => {
 		const openExternalEditor = vi.fn<DocumentMethods["openExternalEditor"]>(async () => ({
 			opened: true,
@@ -1453,6 +1540,72 @@ describe("FilesView", () => {
 
 		resolveSave({ status: "saved", revision: "b".repeat(64) });
 		await vi.waitFor(() => expect(document.querySelector('[data-qa-id="files-save"]')).toBeNull());
+	});
+
+	it("offers Reading Mode over rendered Markdown: the reading control and Focus with ⌘⇧F", async () => {
+		const markdownHandlers: DocumentMethods = {
+			...handlers(),
+			read: async () => ({
+				kind: "text",
+				contents: "# Read me\n\nFirst paragraph.\n\nSecond paragraph.",
+				byteLength: 48,
+				truncated: false,
+				revision: "a".repeat(64),
+			}),
+		};
+		const view = await renderView(markdownHandlers, filePane("docs/readme.md"));
+		await expect.element(page.getByTestId("files-markdown-toggle")).toBeVisible();
+		fireEvent.click(document.querySelector('[data-qa-id="files-markdown-toggle"]')!);
+		await expect.element(page.getByTestId("files-markdown-preview")).toBeVisible();
+
+		await expect.element(page.getByTestId("files-reading-trigger")).not.toBeInTheDocument();
+		await expect.poll(() => view.renderer.contextKeys.get("kilo.files/focusAvailable")).toBe(true);
+		expect(
+			view.renderer.commands.list().some((command) => command.key === "kilo.files/toggle-focus"),
+		).toBe(true);
+	});
+
+	it("reads rendered Markdown in Reading Mode, entered with ⌘⇧F or from the rail, with Aa in top-right", async () => {
+		const view = await renderView(
+			{
+				...handlers(),
+				read: async () => ({
+					kind: "text",
+					contents: "# Read me\n\nFirst paragraph.\n\nSecond paragraph.",
+					byteLength: 48,
+					truncated: false,
+					revision: "a".repeat(64),
+				}),
+			},
+			filePane("docs/readme.md"),
+		);
+		fireEvent.click(await page.getByTestId("files-markdown-toggle").element());
+		await expect.poll(() => view.renderer.contextKeys.get("kilo.files/focusAvailable")).toBe(true);
+		const inFocus = page.getByTestId("files-focus-content");
+
+		await view.renderer.commands.execute("kilo.files/toggle-focus");
+
+		await expect.element(page.getByTestId("shell-takeover")).toBeVisible();
+		await expect.element(inFocus.getByText("Second paragraph.")).toBeVisible();
+		await expect.element(page.getByTestId("files-reading-focus-trigger")).toBeVisible();
+		await userEvent.keyboard("{Escape}");
+		await expect.element(page.getByTestId("shell-takeover")).not.toBeInTheDocument();
+		await expect
+			.poll(() => view.tracked.map(({ event }) => event).filter((name) => name.startsWith("Focus")))
+			.toEqual(["Focus Entered", "Focus Exited"]);
+		expect(view.tracked.find(({ event }) => event === "Focus Entered")?.data).toMatchObject({
+			source: "shortcut",
+			surface: "file",
+		});
+
+		await page.getByText("First paragraph.").hover();
+		await page.getByRole("button", { name: "Read from here" }).click();
+
+		await expect.element(page.getByTestId("shell-takeover")).toBeVisible();
+		await expect.element(inFocus.getByText("First paragraph.")).toBeVisible();
+		await expect
+			.poll(() => view.tracked.filter(({ event }) => event === "Focus Entered").at(-1)?.data)
+			.toMatchObject({ source: "rail" });
 	});
 
 	it("renders relative Markdown links as file chips that open a new pane", async () => {

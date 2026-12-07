@@ -16,6 +16,7 @@
 		"kilo.shell/dialog": "optional",
 		"kilo.shell/onboarding-step": "optional",
 		"kilo.shell/settings-section": "optional",
+		"kilo.shell/setting": "optional",
 		"kilo.shell/shortcuts-panel": "optional",
 		"kilo.shell/menu-item": "optional",
 		"kilo.shell/navigation": "optional",
@@ -23,10 +24,12 @@
 		"kernel/windows": "optional",
 		"kernel/clipboard": "optional",
 		"kernel/notifications": "optional",
-		"kernel/keybindings": "optional"
+		"kernel/keybindings": "optional",
+		"kernel/os": "optional",
+		"kernel/system": "optional"
 	},
 	"permissions": {
-		"host": ["dialogs", "windows", "notifications", "clipboard"]
+		"host": ["dialogs", "windows", "notifications", "clipboard", "os"]
 	},
 	"contextKeys": [
 		{
@@ -115,6 +118,16 @@
 			"id": "layout-presets",
 			"home": "main",
 			"description": "Saved layout presets and the default one."
+		},
+		{
+			"id": "saved-items",
+			"home": "main",
+			"description": "Bookmarked chats and saved text from every work session."
+		},
+		{
+			"id": "session-cleanup",
+			"home": "main",
+			"description": "Which automatic session cleanup rules apply, whether they archive or delete, and after how many idle days."
 		}
 	],
 	"extensionPoints": [
@@ -184,9 +197,29 @@
 			"description": "Whether a plugin answers an agent permission request for the person."
 		},
 		{
+			"id": "saved-source",
+			"kind": "additive",
+			"description": "A kind of Saved item: what saves it and how to go back to it."
+		},
+		{
 			"id": "workspace-source",
 			"kind": "additive",
 			"description": "A way to start a workspace, offered in the New workspace dialog."
+		},
+		{
+			"id": "resource-action",
+			"kind": "additive",
+			"description": "An action on a file or folder, wherever it is shown."
+		},
+		{
+			"id": "session-cleanup-rule",
+			"kind": "additive",
+			"description": "When a work session is cleaned up automatically, or kept from it."
+		},
+		{
+			"id": "cleanup-section",
+			"kind": "additive",
+			"description": "A section on the Cleanup settings page."
 		}
 	],
 	"contributes": {
@@ -196,6 +229,24 @@
 					"id": "local-folder",
 					"title": "Local folder",
 					"description": "Use folders on this computer, or create a new one."
+				}
+			],
+			"kilo.work-sessions/session-cleanup-rule": [
+				{
+					"id": "inactive",
+					"title": "Inactive sessions",
+					"description": "Clean up sessions after a period of inactivity.",
+					"configurable": true,
+					"defaultEnabled": false,
+					"priority": 10
+				}
+			],
+			"kilo.work-sessions/cleanup-section": [
+				{
+					"id": "sessions",
+					"title": "Sessions",
+					"description": "Archive or delete sessions you no longer need. Sessions with uncommitted changes are never deleted.",
+					"priority": 100
 				}
 			],
 			"kilo.shell/main": [
@@ -262,6 +313,26 @@
 					"title": "Notifications",
 					"description": "A sound, plus a system notification while Kilo is in the background. “When I'm not looking” skips the session you have open.",
 					"priority": 72
+				},
+				{
+					"id": "cleanup",
+					"title": "Cleanup",
+					"description": "Automatically archive old sessions and clear unused worktrees.",
+					"priority": 85,
+					"when": {
+						"all": ["kernel/flag:session-cleanup"]
+					}
+				}
+			],
+			"kilo.shell/setting": [
+				{
+					"id": "inactive",
+					"title": "Inactive sessions",
+					"section": "cleanup",
+					"keywords": ["archive", "delete", "cleanup", "idle", "sessions", "days"],
+					"when": {
+						"all": ["kernel/flag:session-cleanup"]
+					}
 				}
 			],
 			"kilo.shell/shortcuts-panel": [
@@ -329,12 +400,15 @@
 			],
 			"kernel/service": [
 				{
-					"id": "file-watcher",
-					"title": "Workspace file watcher",
+					"id": "session-cleanup",
+					"title": "Automatic session archiving",
 					"kind": "daemon",
-					"startOn": "window-shown",
+					"startOn": "activation",
 					"restart": {
-						"policy": "never"
+						"policy": "on-failure"
+					},
+					"when": {
+						"all": ["kernel/flag:session-cleanup"]
 					}
 				}
 			],
@@ -671,6 +745,16 @@
 					}
 				},
 				{
+					"id": "reveal-pane-in-file-manager",
+					"title": "Show tab in file manager",
+					"category": "Tabs",
+					"order": 54.5,
+					"when": {
+						"all": ["kilo.work-sessions/workSessionActive", "kernel/desktop"],
+						"none": ["kernel/secondaryWindow"]
+					}
+				},
+				{
 					"id": "move-pane-up",
 					"title": "Move tab up",
 					"category": "Tabs",
@@ -885,6 +969,14 @@
 					"palette": false
 				},
 				{
+					"id": "show-saved",
+					"title": "Show Saved",
+					"category": "Sessions",
+					"when": {
+						"none": ["kernel/secondaryWindow"]
+					}
+				},
+				{
 					"id": "add-workspace",
 					"title": "Add workspace",
 					"category": "Workspaces",
@@ -919,6 +1011,11 @@
 				{
 					"id": "chat-layouts",
 					"description": "Turns on layout presets: saving, applying and defaulting pane layouts from an open session's header.",
+					"default": false
+				},
+				{
+					"id": "session-cleanup",
+					"description": "Shows Settings → Cleanup and enables automatic session archiving/deletion and worktree cleanup.",
 					"default": false
 				}
 			],
@@ -958,6 +1055,34 @@
 				{
 					"id": "layout-preset-default-changed",
 					"name": "Layout Preset Default Changed"
+				},
+				{
+					"id": "saved-page-opened",
+					"name": "Saved Page Opened"
+				},
+				{
+					"id": "saved-item-opened",
+					"name": "Saved Item Opened"
+				},
+				{
+					"id": "saved-item-removed",
+					"name": "Saved Item Removed"
+				},
+				{
+					"id": "saved-toast-action",
+					"name": "Saved Toast Action"
+				},
+				{
+					"id": "saved-page-searched",
+					"name": "Saved Page Searched"
+				},
+				{
+					"id": "saved-page-filtered",
+					"name": "Saved Page Filtered"
+				},
+				{
+					"id": "saved-action-failed",
+					"name": "Saved Action Failed"
 				}
 			],
 			"kilo.work-sessions/work-session-action": [
@@ -966,6 +1091,36 @@
 					"when": {
 						"all": ["kernel/flag:chat-layouts"]
 					}
+				}
+			],
+			"kilo.work-sessions/work-sessions-view": [
+				{
+					"id": "saved",
+					"title": "Saved",
+					"scope": "all-workspaces"
+				}
+			],
+			"kilo.work-sessions/resource-action": [
+				{
+					"id": "reveal-in-file-manager",
+					"title": "Show in file manager",
+					"group": "open",
+					"order": 20,
+					"when": {
+						"all": ["kernel/desktop"]
+					}
+				},
+				{
+					"id": "copy-path",
+					"title": "Copy path",
+					"group": "path",
+					"order": 10
+				},
+				{
+					"id": "copy-relative-path",
+					"title": "Copy relative path",
+					"group": "path",
+					"order": 20
 				}
 			]
 		}

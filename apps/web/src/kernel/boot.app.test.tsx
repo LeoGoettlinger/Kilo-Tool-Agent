@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
 import { BUNDLED_PLUGINS } from "@kilo-desktop/bundled-plugins";
-import { KernelCommand, definePlugin } from "@kilo-desktop/kernel";
+import { KernelCommand, KernelDomainObjects, definePlugin } from "@kilo-desktop/kernel";
 import { testManifest } from "@kilo-desktop/kernel/testing";
 
 import { bootKernel, startRenderer } from "./boot";
@@ -34,6 +34,15 @@ describe("kernel boot (browser mode)", () => {
 		await expect.element(page.getByTestId("kernel-recovery")).not.toBeInTheDocument();
 		// kilo.work-sessions fills the shell's main area.
 		await expect.element(page.getByTestId("shell-home-empty")).not.toBeInTheDocument();
+
+		// Plugins are assembly-only delivery trucks: live subscriptions belong to domain objects or views.
+		const mainSubscriptions =
+			kernel.kernelSdk.domainObjects.get(KernelDomainObjects)?.getState().subscriptions ?? [];
+		const windowSubscriptions = kernel.domainObjects.subscriptions();
+		const pluginLevel = [...mainSubscriptions, ...windowSubscriptions].filter(
+			(sub) => sub.subscriber.kind === "plugin" && sub.subscriber.pluginId !== "kernel",
+		);
+		expect(pluginLevel).toEqual([]);
 	});
 
 	it("dispatches captured keys to commands", async () => {
@@ -50,7 +59,7 @@ describe("kernel boot (browser mode)", () => {
 			],
 			webEntries: {
 				"acme.keys": definePlugin({
-					activate: (sdk) => {
+					register: (sdk) => {
 						sdk.extensions.implement(KernelCommand, "go", run);
 					},
 				}),
@@ -81,7 +90,7 @@ describe("kernel boot (browser mode)", () => {
 			],
 			webEntries: {
 				"acme.keys": definePlugin({
-					activate: (sdk) => {
+					register: (sdk) => {
 						sdk.extensions.implement(KernelCommand, "go", run);
 					},
 				}),

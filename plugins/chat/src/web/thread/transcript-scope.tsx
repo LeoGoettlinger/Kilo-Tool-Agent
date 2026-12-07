@@ -42,13 +42,13 @@ export function TranscriptProviders({
 	const scoped = (
 		<PierreDiffProvider>
 			<KiloMcpAppsHostProvider>
-				<SubagentActivityProvider>
-					<PendingInteractionsProvider>
+				<PendingInteractionsProvider>
+					<SubagentActivityProvider>
 						<RevertPendingProvider>
 							<ChatLightboxProvider>{children}</ChatLightboxProvider>
 						</RevertPendingProvider>
-					</PendingInteractionsProvider>
-				</SubagentActivityProvider>
+					</SubagentActivityProvider>
+				</PendingInteractionsProvider>
 			</KiloMcpAppsHostProvider>
 		</PierreDiffProvider>
 	);

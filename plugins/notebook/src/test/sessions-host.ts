@@ -142,9 +142,9 @@ export function createSessionsHost(initialPanes: readonly Pane[] = []): Sessions
 	}
 
 	const entry: PluginEntry = definePlugin({
-		activate(sdk) {
+		register(sdk) {
 			sdkRef = sdk;
-			workSessions = sdk.domainObjects.provide(WorkSessions, {
+			workSessions = sdk.domainObjects.provide(WorkSessions, () => ({
 				initialState: { workSessions: [session()] },
 				methods: {
 					create: unused,
@@ -157,8 +157,8 @@ export function createSessionsHost(initialPanes: readonly Pane[] = []): Sessions
 					remove: unused,
 					isolationOptions: () => null,
 				},
-			});
-			panes = sdk.domainObjects.provide(Panes, {
+			}));
+			panes = sdk.domainObjects.provide(Panes, () => ({
 				initialState: {
 					byWorkSession: {
 						[SESSION_ID]: { ...EMPTY_WORK_SESSION_PANES, panes: [...initialPanes] },
@@ -226,7 +226,7 @@ export function createSessionsHost(initialPanes: readonly Pane[] = []): Sessions
 					setLayout: unused,
 					setArrangement: unused,
 				},
-			});
+			}));
 		},
 	});
 

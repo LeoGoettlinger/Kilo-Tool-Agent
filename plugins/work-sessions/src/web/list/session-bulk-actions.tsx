@@ -183,20 +183,25 @@ export const SessionBulkDeleteDialog: FC<{
 		new Set(shown.map((session) => session.id)),
 	);
 	const remove = (removeCopy: boolean) => {
+		const keepCopy = !removeCopy && worktrees.length > 0;
 		onClose();
-		void runEach(shown, (session) => sessions!.methods.remove({ id: session.id, removeCopy })).then(
-			({ results, failed }) => {
-				reportBatch(["Deleted", "delete"], results.length, failed);
-				const copyError = results.find((result) => result.copyError)?.copyError;
-				if (copyError !== undefined) {
-					notify({
-						level: "warning",
-						title: "Some worktrees were left in place",
-						description: copyError,
-					});
-				}
-			},
-		);
+		void runEach(shown, (session) =>
+			sessions!.methods.remove({
+				id: session.id,
+				removeCopy,
+				...(keepCopy ? { keepCopy: true } : {}),
+			}),
+		).then(({ results, failed }) => {
+			reportBatch(["Deleted", "delete"], results.length, failed);
+			const copyError = results.find((result) => result.copyError)?.copyError;
+			if (copyError !== undefined) {
+				notify({
+					level: "warning",
+					title: "Some worktrees were left in place",
+					description: copyError,
+				});
+			}
+		});
 	};
 
 	return (

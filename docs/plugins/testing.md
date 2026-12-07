@@ -60,7 +60,7 @@ for `renderShell`.
 ## Faking what you depend on
 
 - **A host primitive:** provide the kernel's domain object yourself:
-  `host.main.kernelSdk.domainObjects.provide(KernelUpdater, { initialState, methods })`.
+  `host.main.kernelSdk.domainObjects.provide(KernelUpdater, () => ({ initialState, methods }))`.
 - **Another plugin:** register a small fake with the owner's real manifest
   and definitions and an entry that provides only what you use. Fakes throw
   `KernelError`s, as the real plugin does — only those keep their message

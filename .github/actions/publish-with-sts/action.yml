@@ -1,0 +1,29 @@
+name: Package release with STS
+description: Build signed packages and archive the release leg
+inputs:
+  workload:
+    description: Expected STS package workload
+    required: true
+  target:
+    description: Release artifact target name
+    required: true
+  generate-sbom:
+    description: Archive the packaged app for SBOM generation
+    required: true
+outputs:
+  pin:
+    description: Immutable release archive ID and SHA-256 digest
+    value: ${{ steps.archive.outputs.pin }}
+runs:
+  using: composite
+  steps:
+    - name: Build release candidate
+      uses: ./.github/actions/kilo-credentials
+      with:
+        workload: ${{ inputs.workload }}
+        operation: ${{ inputs.target == 'mac' && 'mac-release' || 'release' }}
+    - uses: ./.github/actions/archive-release-packages
+      id: archive
+      with:
+        target: ${{ inputs.target }}
+        generate-sbom: ${{ inputs.generate-sbom }}

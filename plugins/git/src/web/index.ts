@@ -1,12 +1,13 @@
-import { definePlugin, type PluginSdk } from "@kilo-desktop/kernel";
+import { definePlugin, type DomainObjectContext, type PluginSdk } from "@kilo-desktop/kernel";
 import { FileWatcher } from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import { Repository } from "../contracts";
+import { GitWindowDomain, Repository } from "../contracts";
 import { activateActions } from "./actions";
 import { activateBranches } from "./branches";
 import { activateChanges } from "./changes";
 import { activateClone } from "./clone";
 import { activatePullRequests } from "./pull-requests";
+import { activateWorktreeCleanupSettings } from "./worktree-cleanup";
 import { refetchOnWindowFocus } from "./shared/focus-refetch";
 import type { GitWindow } from "./shared/git-window";
 import { createGitQueryClient, invalidateRepositoryQueries } from "./shared/repository-queries";
@@ -51,14 +52,33 @@ function keepRepositoryReadsCurrent(sdk: PluginSdk, { queries }: GitWindow): voi
  * GitHub repository and Git URL sources of the New workspace dialog (`clone`).
  */
 export const gitWebEntry = definePlugin({
-	activate(sdk) {
+	register(sdk) {
 		const window: GitWindow = { queries: createGitQueryClient() };
-		sdk.onDispose(() => window.queries.clear());
-		keepRepositoryReadsCurrent(sdk, window);
+		let windowCtx!: DomainObjectContext<typeof GitWindowDomain>;
+		sdk.domainObjects.provide(GitWindowDomain, (ctx) => {
+			windowCtx = ctx;
+			ctx.onDispose(() => window.queries.clear());
+			return {
+				initialState: {},
+				methods: {},
+				start() {
+					const windowSdk: PluginSdk = {
+						...sdk,
+						domainObjects: { ...sdk.domainObjects, ...ctx.domainObjects },
+					};
+					keepRepositoryReadsCurrent(windowSdk, window);
+				},
+			};
+		});
+		const windowSdk: PluginSdk = {
+			...sdk,
+			domainObjects: { ...sdk.domainObjects, ...windowCtx.domainObjects },
+		};
 		activateChanges(sdk, window);
 		activateBranches(sdk, window);
 		activateActions(sdk, window);
-		activatePullRequests(sdk, window);
+		activatePullRequests(windowSdk, window);
 		activateClone(sdk, window);
+		activateWorktreeCleanupSettings(sdk);
 	},
 });

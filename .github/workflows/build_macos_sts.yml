@@ -1,0 +1,41 @@
+name: Build macOS with STS
+
+on: workflow_call
+
+jobs:
+  build:
+    runs-on: blacksmith-6vcpu-macos-latest
+    timeout-minutes: 90
+    environment: preview
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      RELEASE_TRACK: preview
+      UPDATE_PUBLISH_URL: ${{ vars.UPDATE_PUBLISH_URL }}
+      UPDATE_PUBLISH_URL_PREVIEW: ${{ vars.UPDATE_PUBLISH_URL_PREVIEW }}
+      UPDATE_PUBLISH_URL_STABLE: ${{ vars.UPDATE_PUBLISH_URL_STABLE }}
+      VITE_SENTRY_DSN: ${{ vars.VITE_SENTRY_DSN }}
+      VITE_BRIDGE_SENTRY_DSN: ${{ vars.VITE_BRIDGE_SENTRY_DSN }}
+      VITE_LAUNCHDARKLY_CLIENT_SIDE_ID: ${{ vars.VITE_LAUNCHDARKLY_CLIENT_SIDE_ID }}
+      VITE_POSTHOG_KEY: ${{ vars.VITE_POSTHOG_KEY }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-sts-packaging
+      - name: Make signed macOS artifacts
+        uses: ./.github/actions/kilo-credentials
+        with:
+          workload: ci-kilo-desktop-build
+          operation: mac-build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mac-arm64
+          path: |
+            apps/desktop/out/make/**/*.dmg
+            apps/desktop/out/make/**/*.zip
+            apps/desktop/out/make/**/RELEASES.json
+          if-no-files-found: error
+          retention-days: 7

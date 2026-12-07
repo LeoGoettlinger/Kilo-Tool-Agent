@@ -4,7 +4,7 @@ import type { ToolRendererImplementation, ToolRendererProps } from "../../contra
 import { HtmlRenderToolUI } from "../html-render/HtmlRenderToolUI";
 import { PlanAware, PlanExitTool } from "./plan-aware";
 import { ApplyPatchDiff } from "./tool-ui-apply-patch";
-import { BashTerminal } from "./tool-ui-bash";
+import { BackgroundProcessTerminal, BashTerminal } from "./tool-ui-bash";
 import { EditDiff } from "./tool-ui-edit";
 import { GlobActivity, GrepActivity, ReadActivity } from "./tool-ui-read-search";
 import { SkillActivity } from "./tool-ui-skill";
@@ -39,6 +39,7 @@ export const BUILTIN_TOOL_RENDERERS: Readonly<Record<string, ToolRendererImpleme
 	edit: renders(PlanAware(EditDiff)),
 	write: renders(PlanAware(WriteDiff)),
 	bash: renders(BashTerminal),
+	"background-process": renders(BackgroundProcessTerminal),
 	search: renders(GrepActivity),
 	glob: renders(GlobActivity),
 	"web-search": renders(WebSearchActivity),

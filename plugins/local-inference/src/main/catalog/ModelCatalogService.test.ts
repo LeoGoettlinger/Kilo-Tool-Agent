@@ -27,7 +27,10 @@ function source(models = [catalogModel()]): ModelCatalogSource & {
 describe("ModelCatalogService", () => {
 	it("resolves downloads from its last catalog until it is invalidated", async () => {
 		const catalogSource = source();
-		const service = new ModelCatalogService(() => catalogSource, hardware);
+		const service = new ModelCatalogService(
+			() => ({ key: "test/catalog", source: catalogSource }),
+			hardware,
+		);
 		const catalog = await service.list();
 		const identity = {
 			modelId: catalog.models[0]!.id,
@@ -50,7 +53,10 @@ describe("ModelCatalogService", () => {
 				{ id: "huge-q8", method: "Q8_0", sizeBytes: 400_000_000_000, sha256: "b".repeat(64) },
 			],
 		});
-		const service = new ModelCatalogService(() => source([catalogModel(), huge]), hardware);
+		const service = new ModelCatalogService(
+			() => ({ key: "test/catalog", source: source([catalogModel(), huge]) }),
+			hardware,
+		);
 
 		await expect(
 			service.resolveArtifact({ modelId: "llama", quantizationId: "missing" }),
@@ -62,7 +68,10 @@ describe("ModelCatalogService", () => {
 
 	it("asks the catalog for the chosen quantization's download URL", async () => {
 		const catalogSource = source();
-		const service = new ModelCatalogService(() => catalogSource, hardware);
+		const service = new ModelCatalogService(
+			() => ({ key: "test/catalog", source: catalogSource }),
+			hardware,
+		);
 		const artifact = await service.resolveArtifact({
 			modelId: "llama",
 			quantizationId: "llama-q4",
@@ -73,9 +82,35 @@ describe("ModelCatalogService", () => {
 			"https://downloads.test/model.gguf",
 		);
 		expect(catalogSource.downloadUrl).toHaveBeenCalledWith(
-			{ modelId: "llama", quantizationId: "llama-q4" },
+			{ source: "test/catalog", modelId: "llama", quantizationId: "llama-q4" },
 			signal,
 		);
+	});
+
+	it("keeps each catalog's snapshot apart and resolves artifacts from the named one", async () => {
+		const first = source([catalogModel()]);
+		const second = source([catalogModel({ id: "nemotron", name: "Nemotron" })]);
+		const entries = { "test/first": first, "test/second": second } as const;
+		const service = new ModelCatalogService((key) => {
+			const resolved = (key ?? "test/first") as keyof typeof entries;
+			const entry = entries[resolved];
+			return entry ? { key: resolved, source: entry } : null;
+		}, hardware);
+
+		await expect(service.list("test/second")).resolves.toMatchObject({
+			models: [{ id: "nemotron" }],
+		});
+		await expect(
+			service.resolveArtifact({
+				source: "test/second",
+				modelId: "nemotron",
+				quantizationId: "llama-q4",
+			}),
+		).resolves.toMatchObject({ source: "test/second", modelId: "nemotron", files: [] });
+		await expect(
+			service.resolveArtifact({ modelId: "nemotron", quantizationId: "llama-q4" }),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		await expect(service.list("test/missing")).rejects.toMatchObject({ code: "UNAVAILABLE" });
 	});
 
 	it("is unavailable without a catalog", async () => {

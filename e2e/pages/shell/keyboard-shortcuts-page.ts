@@ -79,7 +79,7 @@ export class KeyboardShortcutsPage {
 
 	async verifySettingsOpen(): Promise<void> {
 		await expectElementToBeVisible(
-			getLocatorByTestId("settings-back"),
+			getLocatorByTestId("settings-close"),
 			"Mod+, should open Settings",
 		);
 	}

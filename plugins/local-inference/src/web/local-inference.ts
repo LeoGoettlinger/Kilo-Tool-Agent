@@ -151,7 +151,7 @@ export function useFollowLocalInference(): void {
 			for (const download of changed) {
 				queryClient.setQueryData<ModelDownload[]>(
 					localInferenceQueryKey("listDownloads"),
-					(current) => upsertDownload(current, download),
+					(current) => upsertDownload(current, download, state.catalogs[0]?.source),
 				);
 			}
 			if (changed.some((download) => download.status === "completed")) {

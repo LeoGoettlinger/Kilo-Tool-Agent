@@ -7,7 +7,7 @@ import { Greetings } from "../contracts";
  * contributions its manifest declares (by the same local ids).
  */
 export const helloWebEntry = definePlugin({
-	activate(sdk) {
+	register(sdk) {
 		sdk.extensions.implement(KernelCommand, "say-hello", async () => {
 			await sdk.domainObjects.get(Greetings)?.methods.greet({ name: "world" });
 		});

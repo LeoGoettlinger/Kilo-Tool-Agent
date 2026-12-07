@@ -131,9 +131,9 @@ function fakeWorkSessions(
 		});
 
 	const entry: PluginEntry = definePlugin({
-		activate(sdk) {
+		register(sdk) {
 			if (!options.withoutWorkspaces) {
-				sdk.domainObjects.provide(Workspaces, {
+				sdk.domainObjects.provide(Workspaces, () => ({
 					initialState: {
 						workspaces: [
 							{ id: "w1", name: "App", folders: [...folders], createdAt: 0, updatedAt: 0 },
@@ -158,10 +158,11 @@ function fakeWorkSessions(
 							throw new Error("newFolderPath is not faked here.");
 						},
 						rememberNewFolderLocation: () => undefined,
+						revealInFileManager: unused,
 					},
-				});
+				}));
 			}
-			sdk.domainObjects.provide(WorkSessions, {
+			sdk.domainObjects.provide(WorkSessions, () => ({
 				initialState: { workSessions: [...(options.workSessions ?? [workSession("s1")])] },
 				methods: {
 					create: unused,
@@ -174,9 +175,9 @@ function fakeWorkSessions(
 					remove: unused,
 					isolationOptions: () => null,
 				},
-			});
+			}));
 			if (options.withoutPanes) return;
-			panes = sdk.domainObjects.provide(Panes, {
+			panes = sdk.domainObjects.provide(Panes, () => ({
 				initialState: { byWorkSession: {} },
 				methods: {
 					open: unused,
@@ -213,7 +214,7 @@ function fakeWorkSessions(
 					setLayout: unused,
 					setArrangement: unused,
 				},
-			});
+			}));
 		},
 	});
 
@@ -237,7 +238,7 @@ function vcsContribution(status: VcsImplementation["status"]) {
 	return testPlugin("test.vcs", {
 		manifest: { contributes: { extensions: { "kilo.work-sessions/vcs": [{ id: "git" }] } } },
 		entry: {
-			activate: (sdk) => {
+			register: (sdk) => {
 				sdk.extensions.implement(Vcs, "git", { status } as unknown as VcsImplementation);
 			},
 		},
@@ -265,7 +266,7 @@ export async function bootFilesMain(options: BootOptions = {}) {
 						{
 							manifest: coreManifest,
 							definitions: CORE_DEFINITIONS,
-							entry: definePlugin({ activate() {} }),
+							entry: definePlugin({ register() {} }),
 						},
 					]),
 			...(options.withoutWorkSessions ? [] : [workSessions.registration]),

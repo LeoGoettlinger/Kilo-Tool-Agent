@@ -1,0 +1,18 @@
+name: Package with Kilo credentials
+description: Exchange GitHub OIDC and use the bundle inside the packaging step
+inputs:
+  workload:
+    description: Expected STS workload name
+    required: true
+  operation:
+    description: mac-build, mac-release, or release
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Package with STS credentials
+      shell: bash
+      env:
+        INPUT_WORKLOAD: ${{ inputs.workload }}
+        INPUT_OPERATION: ${{ inputs.operation }}
+      run: node "$GITHUB_ACTION_PATH/kilo-credentials.mjs"

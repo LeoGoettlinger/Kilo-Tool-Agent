@@ -66,7 +66,7 @@ export function activateMail(sdk: PluginSdk): void {
 		automation: store.get("automation"),
 	});
 	const publish = () => account.setState(viewState());
-	const account = sdk.domainObjects.provide(MailAccounts, {
+	const account = sdk.domainObjects.provide(MailAccounts, () => ({
 		initialState: viewState(),
 		methods: {
 			startOAuth: async ({ provider, clientId }, caller) => {
@@ -181,7 +181,7 @@ export function activateMail(sdk: PluginSdk): void {
 				return { mode };
 			},
 		},
-	});
+	}));
 	const refreshing = new Map<string, Promise<string | null>>();
 	const accessToken = async (accountId: string, provider: MailProvider): Promise<string | null> => {
 		const key = secretKey(accountId);

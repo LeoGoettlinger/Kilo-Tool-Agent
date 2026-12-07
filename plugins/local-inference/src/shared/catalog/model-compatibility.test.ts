@@ -49,6 +49,16 @@ function model(overrides: ModelOverrides = {}): ModelCatalogEntry {
 }
 
 describe("model compatibility", () => {
+	it("reads the quantization of a method carrying a label", () => {
+		const labelled = model({
+			quantizations: [
+				{ id: "iq2", method: "IQ2 · vision-dflash · 32 GB", sizeBytes: 3 * GIBIBYTE },
+			],
+		});
+		expect(hasRecommendationQuantization(labelled)).toBe(true);
+		expect(evaluateCatalogModel(labelled, hardware)?.quantization.id).toBe("iq2");
+	});
+
 	it("matches CanIRun's Q4 estimate, speed, score, and grade", () => {
 		const result = evaluateCatalogModel(model(), hardware);
 

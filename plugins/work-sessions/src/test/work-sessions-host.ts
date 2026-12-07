@@ -31,16 +31,21 @@ import { renderShell, type GuestPlugin } from "@kilo-desktop/plugin-shell/testin
 
 import manifest from "../../plugin.json";
 import {
+	SessionCleanup,
+	SessionCleanupRule,
+	DEFAULT_INACTIVE_DAYS,
 	DEFAULT_WORK_SESSION_TITLE,
 	EMPTY_WORK_SESSION_PANES,
 	LayoutPresets,
 	PaneKind,
 	Panes,
+	SavedItems,
 	WORK_SESSIONS_DEFINITIONS,
 	WORK_SESSIONS_PLUGIN_ID,
 	WorkSessions,
 	WorkSessionsWindow,
 	Workspaces,
+	type SessionCleanupState,
 	type IsolationOptions,
 	type LayoutPreset,
 	type OpenPaneInput,
@@ -48,6 +53,7 @@ import {
 	type PaneImplementation,
 	type PaneKindMetadata,
 	type PaneProps,
+	type SavedItem,
 	type WorkSession,
 	type WorkSessionPanes,
 	type Workspace,
@@ -141,6 +147,10 @@ export interface WorkSessionsMainState {
 	readonly isolation?: IsolationOptions | null;
 	/** `remove({removeCopy})` reports this copy removal failure. */
 	readonly copyError?: string;
+	/** Saved items, newest first. */
+	readonly saved?: readonly SavedItem[];
+	/** Settings → Sessions' saved choices. */
+	readonly sessionCleanup?: SessionCleanupState;
 }
 
 /**
@@ -164,6 +174,8 @@ export function fakeWorkSessionsMain(initial: WorkSessionsMainState = {}) {
 		setLayout: vi.fn(),
 		setArrangement: vi.fn(),
 		savePreset: vi.fn(),
+		revealInFileManager: vi.fn<(path: string) => void>(),
+		updateSessionCleanup: vi.fn(),
 	};
 	let failNext: string | undefined;
 	let held: Promise<void> | undefined;
@@ -172,6 +184,7 @@ export function fakeWorkSessionsMain(initial: WorkSessionsMainState = {}) {
 	let workspaces: DomainObjectProvider<typeof Workspaces> | undefined;
 	let panes: DomainObjectProvider<typeof Panes> | undefined;
 	let presets: DomainObjectProvider<typeof LayoutPresets> | undefined;
+	let sessionCleanup: DomainObjectProvider<typeof SessionCleanup> | undefined;
 	let nextId = 0;
 	const fail = () => {
 		if (!failNext) return;
@@ -183,7 +196,7 @@ export function fakeWorkSessionsMain(initial: WorkSessionsMainState = {}) {
 	function provideWorkSessions(sdk: PluginSdk) {
 		const provider: DomainObjectProvider<typeof WorkSessions> = sdk.domainObjects.provide(
 			WorkSessions,
-			{
+			() => ({
 				initialState: { workSessions: [...(initial.workSessions ?? [])] },
 				methods: {
 					create: async (input) => {
@@ -234,7 +247,7 @@ export function fakeWorkSessionsMain(initial: WorkSessionsMainState = {}) {
 						return initial.isolation ?? null;
 					},
 				},
-			},
+			}),
 		);
 		function change(id: string, patch: Partial<WorkSession>, record: () => void): WorkSession {
 			record();
@@ -259,7 +272,7 @@ export function fakeWorkSessionsMain(initial: WorkSessionsMainState = {}) {
 		};
 		const provider: DomainObjectProvider<typeof Workspaces> = sdk.domainObjects.provide(
 			Workspaces,
-			{
+			() => ({
 				initialState: {
 					workspaces: [...(initial.workspaces ?? [])],
 					activeId: initial.activeWorkspaceId ?? null,
@@ -278,8 +291,13 @@ export function fakeWorkSessionsMain(initial: WorkSessionsMainState = {}) {
 					newFolderLocation: () => ({ path: null }),
 					newFolderPath: unused,
 					rememberNewFolderLocation: () => undefined,
+					revealInFileManager: ({ path }) => {
+						calls.revealInFileManager(path);
+						fail();
+						return { revealed: true as const };
+					},
 				},
-			},
+			}),
 		);
 		return provider;
 	}
@@ -287,7 +305,7 @@ export function fakeWorkSessionsMain(initial: WorkSessionsMainState = {}) {
 	function providePanes(sdk: PluginSdk) {
 		const kindOf = (kind: string): PaneKindMetadata | undefined =>
 			sdk.extensions.list(PaneKind).find((contribution) => contribution.key === kind)?.metadata;
-		const provider: DomainObjectProvider<typeof Panes> = sdk.domainObjects.provide(Panes, {
+		const provider: DomainObjectProvider<typeof Panes> = sdk.domainObjects.provide(Panes, () => ({
 			initialState: { byWorkSession: { ...(initial.panes ?? {}) } },
 			methods: {
 				open: (input) => open(input),
@@ -343,7 +361,7 @@ export function fakeWorkSessionsMain(initial: WorkSessionsMainState = {}) {
 					write(workSessionId, { ...of(workSessionId), arrangement });
 				},
 			},
-		});
+		}));
 		function of(workSessionId: string): WorkSessionPanes {
 			return provider.state.byWorkSession[workSessionId] ?? EMPTY_WORK_SESSION_PANES;
 		}
@@ -391,7 +409,7 @@ export function fakeWorkSessionsMain(initial: WorkSessionsMainState = {}) {
 	function provideLayoutPresets(sdk: PluginSdk) {
 		const provider: DomainObjectProvider<typeof LayoutPresets> = sdk.domainObjects.provide(
 			LayoutPresets,
-			{
+			() => ({
 				initialState: {
 					presets: [...(initial.presets ?? [])],
 					defaultPresetId: initial.defaultPresetId ?? null,
@@ -430,16 +448,89 @@ export function fakeWorkSessionsMain(initial: WorkSessionsMainState = {}) {
 						provider.setState({ ...provider.state, defaultPresetId: id });
 					},
 				},
-			},
+			}),
 		);
 		return provider;
 	}
 
+	let saved: DomainObjectProvider<typeof SavedItems> | undefined;
+	function provideSaved(sdk: PluginSdk) {
+		let nextId = 1;
+		const write = (items: SavedItem[], addedTotal = provider.state.addedTotal) =>
+			provider.setState({ items, addedTotal });
+		const provider: DomainObjectProvider<typeof SavedItems> = sdk.domainObjects.provide(
+			SavedItems,
+			() => ({
+				initialState: { items: [...(initial.saved ?? [])], addedTotal: initial.saved?.length ?? 0 },
+				methods: {
+					add: (input) => {
+						const item: SavedItem = {
+							...input,
+							id: `saved_new_${nextId++}`,
+							createdAt: Date.now(),
+						};
+						write([item, ...provider.state.items], provider.state.addedTotal + 1);
+						provider.emit("added", { item });
+						return { item, created: true };
+					},
+					remove: ({ id }) => {
+						const item = provider.state.items.find((candidate) => candidate.id === id) ?? null;
+						if (item) write(provider.state.items.filter((candidate) => candidate.id !== id));
+						if (item) provider.emit("removed", { item });
+						return { removed: item };
+					},
+					restore: ({ item }) => {
+						write([...provider.state.items, item].sort((a, b) => b.createdAt - a.createdAt));
+						return item;
+					},
+				},
+			}),
+		);
+		return provider;
+	}
+
+	function provideSessionCleanup(sdk: PluginSdk) {
+		const provider: DomainObjectProvider<typeof SessionCleanup> = sdk.domainObjects.provide(
+			SessionCleanup,
+			() => ({
+				initialState: initial.sessionCleanup ?? {
+					rules: {},
+					actions: {},
+					inactiveDays: DEFAULT_INACTIVE_DAYS,
+				},
+				methods: {
+					update: (patch) => {
+						calls.updateSessionCleanup(patch);
+						fail();
+						const nextRules = { ...provider.state.rules, ...patch.rules };
+						const nextActions = { ...provider.state.actions, ...patch.actions };
+						if (patch.actions) {
+							for (const [key, action] of Object.entries(patch.actions)) {
+								nextRules[key] = action !== "off";
+							}
+						}
+						provider.setState({
+							rules: nextRules,
+							actions: nextActions,
+							inactiveDays: patch.inactiveDays ?? provider.state.inactiveDays,
+						});
+						return provider.state;
+					},
+					preview: () => ({ deleteCount: 0 }),
+				},
+			}),
+		);
+		sdk.extensions.implement(SessionCleanupRule, "inactive", { evaluate: () => null });
+		return provider;
+	}
+
 	const entry: PluginEntry = definePlugin({
-		activate(sdk) {
+		register(sdk) {
+			sessionCleanup = provideSessionCleanup(sdk);
 			workspaces = provideWorkspaces(sdk);
 			workSessions = provideWorkSessions(sdk);
 			panes = providePanes(sdk);
+			saved = provideSaved(sdk);
 			if (initial.presets !== null) presets = provideLayoutPresets(sdk);
 		},
 	});
@@ -467,6 +558,8 @@ export function fakeWorkSessionsMain(initial: WorkSessionsMainState = {}) {
 		workspaces: () => workspaces!,
 		panes: () => panes!,
 		presets: () => presets!,
+		saved: () => saved!,
+		sessionCleanup: () => sessionCleanup!,
 	};
 }
 
@@ -487,7 +580,7 @@ export function fakeChats(initial: readonly ChatSummary[]) {
 	};
 	return {
 		activate(sdk: PluginSdk) {
-			provider = sdk.domainObjects.provide(Chats, {
+			provider = sdk.domainObjects.provide(Chats, () => ({
 				initialState: {
 					ready: true,
 					chats: Object.fromEntries(initial.map((summary) => [summary.id, summary])),
@@ -510,7 +603,7 @@ export function fakeChats(initial: readonly ChatSummary[]) {
 					rejectQuestion: unused,
 					declineSignInTools: unused,
 				},
-			});
+			}));
 		},
 		deleted,
 		/** The permission requests the server reports as pending. */
@@ -539,7 +632,7 @@ export function fakeNotifications(main: MainKernel) {
 		vi.fn<
 			(input: { title: string; body?: string | undefined; silent?: boolean | undefined }) => void
 		>();
-	main.kernelSdk.domainObjects.provide(KernelNotifications, {
+	main.kernelSdk.domainObjects.provide(KernelNotifications, () => ({
 		initialState: {},
 		methods: {
 			show: (input) => {
@@ -548,20 +641,20 @@ export function fakeNotifications(main: MainKernel) {
 			},
 			setBadge: () => undefined,
 		},
-	});
+	}));
 	return shown;
 }
 
 /** kernel/clipboard as the desktop host provides it, recording the texts written to it in `copied`. */
 export function fakeClipboard(main: MainKernel, copied: string[] = []): string[] {
-	main.kernelSdk.domainObjects.provide(KernelClipboard, {
+	main.kernelSdk.domainObjects.provide(KernelClipboard, () => ({
 		initialState: {},
 		methods: {
 			writeText: ({ text }) => {
 				copied.push(text);
 			},
 		},
-	});
+	}));
 	return copied;
 }
 
@@ -576,7 +669,7 @@ export function telemetrySink() {
 			contributes: { extensions: { "kernel/telemetry-sink": [{ id: "sink" }] } },
 		}),
 		main: definePlugin({
-			activate(sdk) {
+			register(sdk) {
 				sdk.extensions.implement(KernelTelemetrySink, "sink", {
 					deliver: ({ key, name, data }) => void delivered.push({ key, name, data }),
 				});
@@ -596,10 +689,10 @@ export function telemetrySink() {
 
 /** Lets telemetry flow (the person agreed to data collection). */
 export function grantDataCollection(main: MainKernel): void {
-	main.kernelSdk.domainObjects.provide(KernelDataCollection, {
+	main.kernelSdk.domainObjects.provide(KernelDataCollection, () => ({
 		initialState: { choice: true, allowed: true, installationId: "i", environment: "test" },
 		methods: { setChoice: () => {} },
-	});
+	}));
 }
 
 // --- Pane kinds ---
@@ -639,7 +732,7 @@ export function paneKindPlugin(
 			},
 		}),
 		web: definePlugin({
-			activate(sdk) {
+			register(sdk) {
 				for (const kind of kinds) {
 					if (!kind.component) continue;
 					sdk.extensions.implement(PaneKind, kind.id, {

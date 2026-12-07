@@ -17,7 +17,7 @@
 export const BATCH_CHUNK_SIZE = 10;
 
 const NODE_FIELDS =
-	"number url title baseRefName headRefName state isDraft headRefOid mergeCommit { oid } isCrossRepository";
+	"number url title baseRefName headRefName state isDraft closedAt mergedAt headRefOid mergeCommit { oid } isCrossRepository";
 const NAME_LOOKUP =
 	"states: [OPEN, CLOSED, MERGED], first: 30, orderBy: { field: CREATED_AT, direction: DESC }";
 

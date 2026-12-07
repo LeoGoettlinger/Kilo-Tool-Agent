@@ -23,7 +23,7 @@ async function openAbout(
 		desktop: options.desktop ?? true,
 		beforeRender: (main) => {
 			if (options.os === null) return;
-			main.kernelSdk.domainObjects.provide(KernelOs, {
+			main.kernelSdk.domainObjects.provide(KernelOs, () => ({
 				initialState: {},
 				methods: {
 					openExternal: () => true,
@@ -31,7 +31,7 @@ async function openAbout(
 					showLogs: options.os?.showLogs ?? (() => ({ revealed: true })),
 					logFilePath: options.os?.logFilePath ?? (() => "/user-data/logs/main.log"),
 				},
-			});
+			}));
 		},
 	});
 	window.location.hash = "#/settings/about";

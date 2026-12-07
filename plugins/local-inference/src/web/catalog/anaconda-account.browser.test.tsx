@@ -3,10 +3,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
 import { KernelError } from "@kilo-desktop/kernel";
-import { Toaster } from "@kilo-desktop/ui/components/sonner";
 
-import type { ModelCatalogState } from "../../contracts/index";
+import type { ModelCatalogSummary } from "../../contracts/index";
 import {
+	ANACONDA_CATALOG,
 	bootLocalInferenceHost,
 	usageSnapshot,
 	type LocalInferenceHost,
@@ -15,8 +15,13 @@ import { LocalModelServerSettings } from "../settings/LocalModelServerSettings";
 import { LocalModelCatalog } from "./ModelCatalog";
 
 const WAIT = { timeout: 10_000 };
-const SIGNED_OUT: ModelCatalogState = { title: "Anaconda", access: { status: "signed-out" } };
-const signedIn = (accountKey: string): ModelCatalogState => ({
+const SIGNED_OUT: ModelCatalogSummary = {
+	source: ANACONDA_CATALOG.source,
+	title: "Anaconda",
+	access: { status: "signed-out" },
+};
+const signedIn = (accountKey: string): ModelCatalogSummary => ({
+	source: ANACONDA_CATALOG.source,
 	title: "Anaconda",
 	access: { status: "signed-in", accountKey },
 });
@@ -34,7 +39,11 @@ function anacondaCatalog() {
 	let signedInAs: string | null = null;
 	const signIn = vi.fn(async () => {
 		signedInAs = "u1";
-		host!.modelServer.update((state) => ({ ...state, catalog: signedIn("u1") }));
+		const catalog = signedIn("u1");
+		host!.modelServer.update((state) => ({
+			...state,
+			catalogs: [catalog],
+		}));
 		return { ok: true as const };
 	});
 	return {
@@ -73,12 +82,12 @@ async function openCatalog(anaconda: ReturnType<typeof anacondaCatalog>) {
 				memoryBandwidthGBps: 100,
 			}),
 		},
-		initialState: { catalog: SIGNED_OUT },
+		initialState: { catalogs: [SIGNED_OUT] },
 	});
 	anaconda.attach(host);
 	host.render(<LocalModelServerSettings />);
 	await page.getByRole("button", { name: "Add model" }).click();
-	await page.getByRole("menuitem", { name: "From catalog" }).click();
+	await page.getByRole("menuitem", { name: "Anaconda" }).click();
 	return { host, listCatalog };
 }
 
@@ -86,7 +95,7 @@ describe("the model catalog and its model-catalog contribution", () => {
 	it("asks to sign in to Anaconda, signs in through the catalog and shows it", async () => {
 		const anaconda = anacondaCatalog();
 		const { listCatalog } = await openCatalog(anaconda);
-		const dialog = page.getByRole("dialog", { name: "Local Model Catalog" });
+		const dialog = page.getByRole("dialog", { name: "Anaconda Model Catalog" });
 
 		await expect
 			.element(
@@ -110,7 +119,7 @@ describe("the model catalog and its model-catalog contribution", () => {
 	it("refetches the catalog when the account's key changes", async () => {
 		const anaconda = anacondaCatalog();
 		const { listCatalog } = await openCatalog(anaconda);
-		const dialog = page.getByRole("dialog", { name: "Local Model Catalog" });
+		const dialog = page.getByRole("dialog", { name: "Anaconda Model Catalog" });
 		await dialog.getByTestId("model-catalog-sign-in-button").click();
 		await expect.element(dialog.getByText("No models available"), WAIT).toBeVisible();
 		const calls = listCatalog.mock.calls.length;
@@ -120,8 +129,9 @@ describe("the model catalog and its model-catalog contribution", () => {
 		await vi.waitFor(() => expect(listCatalog.mock.calls.length).toBeGreaterThan(calls), WAIT);
 	});
 
-	it("falls back to generic copy and the generic error without a catalog", async () => {
+	it("omits the Catalog section and falls back to generic copy and error without a catalog", async () => {
 		const host = await bootLocalInferenceHost({
+			search: { modelAction: "install", model: "missing" },
 			handlers: {
 				listCatalog: async () => {
 					throw new KernelError("UNAVAILABLE", "No model catalog is available.");
@@ -137,11 +147,9 @@ describe("the model catalog and its model-catalog contribution", () => {
 					memoryBandwidthGBps: 100,
 				}),
 			},
-			initialState: { catalog: null },
+			initialState: { catalogs: [] },
 		});
 		host.render(<LocalModelServerSettings />);
-		await page.getByRole("button", { name: "Add model" }).click();
-		await page.getByRole("menuitem", { name: "From catalog" }).click();
 		const dialog = page.getByRole("dialog", { name: "Local Model Catalog" });
 
 		await expect
@@ -150,6 +158,11 @@ describe("the model catalog and its model-catalog contribution", () => {
 		await expect.element(dialog.getByTestId("model-catalog-error"), WAIT).toBeVisible();
 		await expect.element(dialog.getByText("No model catalog is available.")).toBeVisible();
 		expect(dialog.getByTestId("model-catalog-sign-in").query()).toBeNull();
+
+		await dialog.getByRole("button", { name: "Close" }).click();
+		await page.getByRole("button", { name: "Add model" }).click();
+		await expect.element(page.getByRole("menuitem", { name: "Local GGUF" })).toBeVisible();
+		expect(page.getByText("Catalog", { exact: true }).elements()).toHaveLength(0);
 	});
 
 	it("reports a failed sign-in and keeps the prompt", async () => {
@@ -173,14 +186,9 @@ describe("the model catalog and its model-catalog contribution", () => {
 					memoryBandwidthGBps: 100,
 				}),
 			},
-			initialState: { catalog: SIGNED_OUT },
+			initialState: { catalogs: [SIGNED_OUT] },
 		});
-		host.render(
-			<>
-				<Toaster />
-				<LocalModelCatalog onSelectModel={() => undefined} />
-			</>,
-		);
+		host.render(<LocalModelCatalog onSelectModel={() => undefined} />);
 
 		await page.getByTestId("model-catalog-sign-in-button").click();
 

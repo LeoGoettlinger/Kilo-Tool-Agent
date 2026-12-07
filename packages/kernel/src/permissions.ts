@@ -9,6 +9,7 @@ export const HOST_PERMISSIONS = [
 	"dialogs",
 	"clipboard",
 	"os",
+	"trash",
 	"notifications",
 	"keychain",
 	"updater",

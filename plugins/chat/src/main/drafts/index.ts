@@ -5,42 +5,55 @@ import { CHAT_PLUGIN_ID, Drafts, type WorkSessionDrafts } from "../../contracts"
 
 /**
  * The `drafts` domain object: unsent composer text by work session and agent
- * pane, in main so the pane starts from it in any window. In memory only, as
- * before. A removed work session takes its drafts with it.
+ * pane, plus the New Session page's own draft, in main so the composer starts
+ * from it in any window. In memory only, as before. A removed work session
+ * takes its drafts with it.
  */
 export function activateDrafts(sdk: PluginSdk): void {
-	const provider = sdk.domainObjects.provide(Drafts, {
+	sdk.domainObjects.provide(Drafts, (ctx) => ({
 		initialState: { drafts: {} },
 		methods: {
 			setText: ({ workSessionId, paneId, text }, caller) => {
 				if (caller.pluginId !== CHAT_PLUGIN_ID) {
 					throw new KernelError("PERMISSION_DENIED", "Only kilo.chat keeps composer drafts.");
 				}
-				const { [workSessionId]: previous, ...others } = provider.state.drafts;
+				if (!workSessionId) {
+					const next = text || undefined;
+					if (ctx.state.newSession === next) return;
+					const { newSession: _previous, ...rest } = ctx.state;
+					ctx.setState(next ? { ...rest, newSession: next } : rest);
+					return;
+				}
+				const { [workSessionId]: previous, ...others } = ctx.state.drafts;
 				const next = withDraft(previous, paneId, text);
 				if (sameDrafts(previous, next)) return;
-				provider.setState({ drafts: next ? { ...others, [workSessionId]: next } : others });
+				ctx.setState({
+					...ctx.state,
+					drafts: next ? { ...others, [workSessionId]: next } : others,
+				});
 			},
 		},
-	});
-
-	let stop = () => {};
-	sdk.domainObjects.track(WorkSessions, {
-		added: (workSessions) => {
-			const prune = () => {
-				const live = new Set(
-					workSessions.getState().workSessions.map((workSession) => workSession.id),
-				);
-				const drafts = provider.state.drafts;
-				if (Object.keys(drafts).every((id) => live.has(id))) return;
-				provider.setState({
-					drafts: Object.fromEntries(Object.entries(drafts).filter(([id]) => live.has(id))),
-				});
-			};
-			stop = workSessions.subscribe(prune);
+		start() {
+			let stop = () => {};
+			ctx.domainObjects.track(WorkSessions, {
+				added: (workSessions) => {
+					const prune = () => {
+						const live = new Set(
+							workSessions.getState().workSessions.map((workSession) => workSession.id),
+						);
+						const drafts = ctx.state.drafts;
+						if (Object.keys(drafts).every((id) => live.has(id))) return;
+						ctx.setState({
+							...ctx.state,
+							drafts: Object.fromEntries(Object.entries(drafts).filter(([id]) => live.has(id))),
+						});
+					};
+					stop = workSessions.subscribe(prune);
+				},
+				removed: () => stop(),
+			});
 		},
-		removed: () => stop(),
-	});
+	}));
 }
 
 /** A work session's drafts with the pane's (or the work session's own) text set; undefined once all are empty. */

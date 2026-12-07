@@ -56,4 +56,27 @@ describe("ProviderIcon", () => {
 		await expect.element(screen.getByRole("img", { name: "Local" })).toBeVisible();
 		expect(baseElement.querySelector(".lucide-server")).not.toBeNull();
 	});
+
+	it("renders the Anaconda brand mark in mono and color variants", async () => {
+		const { baseElement } = render(
+			<>
+				<ProviderIcon provider="anaconda" title="Anaconda mono" size={14} />
+				<ProviderIcon provider="anaconda" variant="color" title="Anaconda color" size={14} />
+				<ProviderIcon provider="nvidia" variant="color" title="NVIDIA color" size={14} />
+			</>,
+		);
+		const screen = page.elementLocator(baseElement);
+
+		const mono = screen.getByRole("img", { name: "Anaconda mono" });
+		const color = screen.getByRole("img", { name: "Anaconda color" });
+		const nvidia = screen.getByRole("img", { name: "NVIDIA color" });
+		await expect.element(mono).toBeVisible();
+		await expect.element(color).toBeVisible();
+		await expect.element(nvidia).toBeVisible();
+		expect(mono.element().getAttribute("data-slot")).toBe("anaconda-logo");
+		expect(mono.element().getAttribute("fill")).toBe("currentColor");
+		expect(color.element().getAttribute("fill")).toBe("#07ca4a");
+		expect((color.element() as SVGElement).style.width).toBe("14px");
+		expect(nvidia.element().getAttribute("viewBox")).toBe("2 1 22 22");
+	});
 });

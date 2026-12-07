@@ -83,9 +83,9 @@ export function useSessionActions(session: WorkSession): {
 					"The session was not changed.",
 				),
 			);
-	const remove = () =>
+	const remove = (keepCopy = false) =>
 		void sessions?.methods
-			.remove({ id: session.id })
+			.remove({ id: session.id, ...(keepCopy ? { keepCopy: true } : {}) })
 			.catch(reportFailure("Could not delete session", "The session was not deleted."));
 	const askToDelete = () => {
 		const all = sessions?.getState().workSessions ?? [];
@@ -104,7 +104,7 @@ export function useSessionActions(session: WorkSession): {
 			<SessionDeleteConfirmDialog
 				open={confirmDelete}
 				onOpenChange={setConfirmDelete}
-				onConfirm={remove}
+				onConfirm={() => remove(false)}
 				title={session.title}
 			/>
 			<SessionDeleteWorktreeDialog
@@ -112,7 +112,7 @@ export function useSessionActions(session: WorkSession): {
 				onOpenChange={setConfirmWorktreeDelete}
 				title={session.title}
 				branch={session.branch}
-				onKeepWorktree={remove}
+				onKeepWorktree={() => remove(true)}
 				onDeleteWorktree={removeWithWorktree}
 			/>
 		</>

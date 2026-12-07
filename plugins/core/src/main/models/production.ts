@@ -3,7 +3,7 @@ import path from "node:path";
 
 import { createKiloClient, type KiloClientConfig } from "@kilocode/sdk/v2/client";
 
-import { mainHost, type PluginSdk } from "@kilo-desktop/kernel";
+import { KernelError, mainHost, type PluginSdk } from "@kilo-desktop/kernel";
 
 import type { ServerConnection } from "../../contracts";
 import type { KiloModelsClient } from "./kilo-models-client";
@@ -32,6 +32,14 @@ export function createKiloModelsClient(connection: ServerConnection): KiloModels
 			const { data } = await client.provider.list({}, options);
 			return data;
 		},
+		async listAiProviderAuthMethods() {
+			try {
+				const { data } = await client.provider.auth({}, options);
+				return data ?? {};
+			} catch {
+				return {};
+			}
+		},
 		async readGlobalConfig() {
 			const { data } = await client.global.config.get(options);
 			return data;
@@ -40,8 +48,46 @@ export function createKiloModelsClient(connection: ServerConnection): KiloModels
 			// Kilo deep-merges the patch; its `null`s delete, which the SDK's config type can't express.
 			await client.global.config.update({ config: patch as GlobalConfigUpdate }, options);
 		},
-		async setApiKey(aiProviderId, key) {
-			await client.auth.set({ providerID: aiProviderId, auth: { type: "api", key } }, options);
+		async setApiKey(aiProviderId, key, metadata) {
+			const hasMetadata = metadata !== undefined && Object.keys(metadata).length > 0;
+			await client.auth.set(
+				{
+					providerID: aiProviderId,
+					auth: hasMetadata
+						? { type: "api", key, metadata: { ...metadata } }
+						: { type: "api", key },
+				},
+				options,
+			);
+		},
+		async authorizeAiProviderOAuth(aiProviderId, method, inputs) {
+			const hasInputs = inputs !== undefined && Object.keys(inputs).length > 0;
+			const { data } = await client.provider.oauth.authorize(
+				{
+					providerID: aiProviderId,
+					method,
+					...(hasInputs ? { inputs: { ...inputs } } : {}),
+				},
+				options,
+			);
+			if (!data) {
+				throw new KernelError("BUSINESS", "Kilo did not return OAuth authorization details.");
+			}
+			return {
+				url: data.url,
+				method: data.method,
+				instructions: data.instructions,
+			};
+		},
+		async completeAiProviderOAuth(aiProviderId, method, code, signal) {
+			await client.provider.oauth.callback(
+				{
+					providerID: aiProviderId,
+					method,
+					...(code ? { code } : {}),
+				},
+				{ ...options, ...(signal ? { signal } : {}) },
+			);
 		},
 		async removeApiKey(aiProviderId) {
 			await client.auth.remove({ providerID: aiProviderId }, options);

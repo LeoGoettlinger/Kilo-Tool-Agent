@@ -151,6 +151,31 @@ describe("terminal activity labels", () => {
 		expect(getKindMeta("terminal").liveLabel(stats)).toBe("Running Run unit tests");
 		expect(getKindMeta("terminal").doneLabel(stats)).toBe("Ran Run unit tests");
 	});
+
+	it("uses action-specific labels for a single background_process tool", () => {
+		const parts: ActivityPart[] = [
+			{
+				type: "tool-call",
+				toolName: "background_process",
+				args: { action: "monitor", command: "for i in 1 2; do echo $i; done" },
+				status: { type: "running" },
+			},
+		];
+		const stats = getSegmentStats(parts, {
+			kind: "terminal",
+			indices: [0],
+			running: true,
+			requiresAction: false,
+		});
+
+		expect(getKindMeta("terminal").liveLabel(stats)).toBe(
+			"Monitoring for i in 1 2; do echo $i; done",
+		);
+		expect(getKindMeta("terminal").doneLabel(stats)).toBe(
+			"Monitored for i in 1 2; do echo $i; done",
+		);
+		expect(formatToolDisplayName("background_process")).toBe("Background process");
+	});
 });
 
 describe("skill activity grouping", () => {

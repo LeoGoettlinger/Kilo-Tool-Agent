@@ -147,6 +147,7 @@ export const ApplyPatchDiff: ToolCallComponent = ({ args, status, toolCallId }) 
 						object={basename(fileDiff.name)}
 						status={status}
 						disclosureId={`${toolCallId}:${fileDiff.cacheKey ?? fileDiff.name}`}
+						toolCallId={toolCallId}
 						hasDetail
 						forceRow
 						detail={

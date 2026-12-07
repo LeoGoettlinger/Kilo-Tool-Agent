@@ -23,16 +23,16 @@ export class LocalModelServerPage {
 		});
 	}
 
-	/** Add model offers the catalog (on in e2e builds through `local-model-catalog`) and a GGUF import. */
+	/** Add model offers contributed catalogs (on in e2e builds through `local-model-catalog`) and a local GGUF import. */
 	async verifyAddModelSources(): Promise<void> {
 		await click(this.addModel());
 		await expectElementToBeVisible(
-			getLocatorByTestId("local-model-server-open-catalog"),
-			"Add model should offer the model catalog",
+			getLocatorByTestId("local-model-server-open-catalog-kilo.anaconda/anaconda-models"),
+			"Add model should offer the Anaconda catalog",
 		);
 		await expectElementToBeVisible(
 			getLocatorByTestId("local-model-server-import-gguf"),
-			"Add model should offer importing a GGUF file",
+			"Add model should offer importing a local GGUF file",
 		);
 		await pressPageKeyboard("Escape");
 	}

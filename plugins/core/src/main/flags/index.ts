@@ -1,4 +1,4 @@
-import { KernelFlagSource, KernelService, type PluginSdk } from "@kilo-desktop/kernel";
+import { KernelFlagSource, type PluginSdk } from "@kilo-desktop/kernel";
 
 import { LaunchDarklyFlagSource } from "./flag-source";
 import type { FeatureFlagProvider } from "./types";
@@ -13,9 +13,8 @@ export interface FlagsOptions {
 /**
  * The flags area: LaunchDarkly as the kernel's flag source (`launchdarkly`).
  * The kernel owns flag declarations, values, overrides and `kernel/flag:*`
- * context keys; this area only answers for the identity the kernel passes
- * in. LaunchDarkly runs as a supervised daemon so the kernel shows it in
- * Diagnostics and closes it on quit.
+ * context keys; it identifies the active source once plugins finish
+ * activating and disposes it when unbound or on quit.
  */
 export function activateFlags(sdk: PluginSdk, options: FlagsOptions): void {
 	const source = new LaunchDarklyFlagSource({
@@ -23,8 +22,4 @@ export function activateFlags(sdk: PluginSdk, options: FlagsOptions): void {
 		logger: sdk.logger,
 	});
 	sdk.extensions.implement(KernelFlagSource, "launchdarkly", source);
-	sdk.extensions.implement(KernelService, "launchdarkly", {
-		start: () => source.start(),
-		stop: () => source.dispose(),
-	});
 }

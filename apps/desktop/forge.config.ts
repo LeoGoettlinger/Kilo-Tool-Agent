@@ -74,13 +74,14 @@ const appIcon =
 		? [path.join(packageRoot, `assets/${macIcon}`), path.join(packageRoot, "assets/icon.icns")]
 		: path.join(packageRoot, "assets/icon");
 
+const publishingSavedMakeResults = process.env.KILO_FORGE_PUBLISH_FROM_MAKE === "true";
 // kilo.notebook's runtimed daemon, notebook UI and Kilo plugin (staged by its
 // prepare-assets), and the native packages its main process and the Kilo
 // server load from outside ASAR.
-const notebookPackaging = createNotebookPackagingPlan();
+const notebookPackaging = publishingSavedMakeResults ? undefined : createNotebookPackagingPlan();
 // kilo.environments' conda bridge (staged by its prepare-assets) and the
 // third-party notices its payload carries.
-const bridgePackaging = createBridgePackagingPlan();
+const bridgePackaging = publishingSavedMakeResults ? undefined : createBridgePackagingPlan();
 const parcelWatcherBindingPackages = [
 	"@parcel/watcher-android-arm64",
 	"@parcel/watcher-darwin-arm64",
@@ -107,7 +108,7 @@ const asarUnpackPackages = [
 	...parcelWatcherBindingPackages,
 	// kilo.terminal's shells.
 	"node-pty",
-	...notebookPackaging.asarUnpackPackages,
+	...(notebookPackaging?.asarUnpackPackages ?? []),
 ];
 // Shared by the DEB and RPM makers: both install the same app under /usr/lib.
 const linuxPackageOptions = {
@@ -128,8 +129,8 @@ const extraResources = [
 	path.join(workspaceRoot, "plugins/core/resources/kilo"),
 	// kilo.terminal's frame, served on its embedded host from the app's resources.
 	path.join(workspaceRoot, "plugins/terminal/resources/terminal"),
-	...notebookPackaging.extraResources,
-	...bridgePackaging.extraResources,
+	...(notebookPackaging?.extraResources ?? []),
+	...(bridgePackaging?.extraResources ?? []),
 ];
 
 // Vite `build.license` lists of every bundle that ships, read by
@@ -301,7 +302,7 @@ const config: ForgeConfig = {
 					bundleLicenseFiles: shippedBundleLicenseFiles(buildPath),
 					packageSearchRoots: [path.join(workspaceRoot, "node_modules")],
 					workspacePackageNames,
-					componentNotices: bridgePackaging.notices
+					componentNotices: bridgePackaging?.notices
 						? [
 								{
 									title: "Conda bridge (bridge/)",
@@ -544,6 +545,8 @@ const config: ForgeConfig = {
 			if (platform !== "win32") return;
 			const locateDll = createVisualStudioRedistLocator();
 			for (const outputPath of outputPaths) {
+				// Each output copies into its own folder, but one at a time keeps failures readable.
+				// react-doctor-disable-next-line react-doctor/async-await-in-loop
 				await bundleVcRuntime(outputPath, locateDll);
 			}
 		},
@@ -552,6 +555,8 @@ const config: ForgeConfig = {
 			for (const result of makeResults) {
 				for (const artifact of result.artifacts) {
 					if (artifact.toLowerCase().endsWith(".exe")) {
+						// The signing service takes one file at a time.
+						// react-doctor-disable-next-line react-doctor/async-await-in-loop
 						await signWindowsFile(artifact);
 					}
 				}
@@ -561,4 +566,6 @@ const config: ForgeConfig = {
 	},
 };
 
-export default config;
+export default publishingSavedMakeResults
+	? { outDir: "out/verified-publish", publishers: config.publishers }
+	: config;

@@ -1433,6 +1433,98 @@ describe("GitService hasWorktreeWork", () => {
 		await expect(service.hasWorktreeWork({ directory: "/repo/project" })).resolves.toBe(false);
 		expect(exec).not.toHaveBeenCalled();
 	});
+
+	it("fails closed when strict is true on git errors, non-repos, or conflicted worktrees", async () => {
+		const throwing = new GitService({
+			logger,
+			workspaces: folders("/repo/project"),
+			createClient: () =>
+				clientOf({
+					status: async () => {
+						throw new Error("git spawn failed");
+					},
+				}),
+		});
+		await expect(
+			throwing.hasWorktreeWork({ directory: "/repo/project", strict: true }),
+		).rejects.toThrow("git spawn failed");
+
+		const nonRepo = new GitService({
+			logger,
+			workspaces: folders("/repo/project"),
+			createClient: () => clientOf({ status: async () => null }),
+		});
+		await expect(
+			nonRepo.hasWorktreeWork({ directory: "/repo/project", strict: true }),
+		).resolves.toBe(true);
+
+		const conflicted = new GitService({
+			logger,
+			workspaces: folders("/repo/project"),
+			createClient: () =>
+				clientOf({
+					status: async () => ({
+						...(await statusOn("kilo/topic")())!,
+						doConflictedFilesExist: true,
+					}),
+				}),
+		});
+		await expect(
+			conflicted.hasWorktreeWork({ directory: "/repo/project", strict: true }),
+		).resolves.toBe(true);
+	});
+
+	it("returns false in strict mode when status fails with ENOENT for a missing directory, but rethrows when the directory exists", async () => {
+		const root = await mkdtemp(join(tmpdir(), "git-service-strict-missing-"));
+		const missingDir = join(root, "removed-worktree");
+		try {
+			const enoent = Object.assign(new Error("spawn ENOENT"), { code: "ENOENT" });
+			const service = new GitService({
+				logger,
+				workspaces: folders(root),
+				createClient: () =>
+					clientOf({
+						status: async () => {
+							throw enoent;
+						},
+					}),
+			});
+			await expect(service.hasWorktreeWork({ directory: missingDir, strict: true })).resolves.toBe(
+				false,
+			);
+			await expect(service.hasWorktreeWork({ directory: root, strict: true })).rejects.toThrow(
+				"spawn ENOENT",
+			);
+		} finally {
+			await rm(root, { recursive: true, force: true });
+		}
+	});
+
+	it("resolves pullRequestSnapshot as unsupported when the directory does not exist on disk", async () => {
+		const root = await mkdtemp(join(tmpdir(), "git-service-pr-missing-"));
+		const missingDir = join(root, "removed-worktree");
+		try {
+			const enoent = Object.assign(new Error("spawn ENOENT"), { code: "ENOENT" });
+			const service = new GitService({
+				logger,
+				workspaces: folders(root),
+				createClient: () =>
+					clientOf({
+						headBranch: async () => {
+							throw enoent;
+						},
+					}),
+			});
+			await expect(service.pullRequestSnapshot(missingDir)).resolves.toMatchObject({
+				branch: null,
+				pullRequest: null,
+				githubStatus: "unsupported",
+			});
+			await expect(service.pullRequestSnapshot(root)).rejects.toThrow();
+		} finally {
+			await rm(root, { recursive: true, force: true });
+		}
+	});
 });
 
 describe("GitService defaultBranch", () => {

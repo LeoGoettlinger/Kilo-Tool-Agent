@@ -29,6 +29,11 @@ export function useChatSelections(): ChatSelections | undefined {
 	return useContext(ServicesContext)?.selections;
 }
 
+/** The window's global Kilo client, which waits for the server; undefined outside a chat connection. */
+export function useChatGlobalClient(): ChatServices["globalClient"] | undefined {
+	return useContext(ServicesContext)?.globalClient;
+}
+
 /** Drops a permission request the server no longer waits on from the window's threads. */
 export function useSettlePermission():
 	| ((permissionId: string, chatId: string) => void)

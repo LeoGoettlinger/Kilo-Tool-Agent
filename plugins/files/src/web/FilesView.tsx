@@ -46,12 +46,13 @@ import { Documents, FILES_TELEMETRY_EVENTS } from "../contracts/index.js";
 import type { FileReadResult } from "../contracts/models.js";
 import {
 	absoluteFilePath,
+	FILE_OBJECT_TYPE,
 	FILE_PANE_METADATA,
 	filePaneTarget,
 	FILES_PANE_KIND,
 } from "../contracts/panes.js";
 import { openFile } from "../shared/open-file.js";
-import { useCloseGuard, type CloseRequest } from "./close-guards.js";
+import { useOpenDocument, type CloseRequest } from "./open-documents.js";
 import { PaneCloseDialog } from "@kilo-desktop/ui/components/pane-close-dialog";
 import { documentsUnavailable, type ReadFile, type WriteFile } from "./documents.js";
 import { useDocumentWatcher } from "./document/document-watcher.js";
@@ -303,6 +304,7 @@ function FilesViewContent({
 		discard,
 		setRenderMarkdown,
 		reset: resetDocument,
+		relocate: relocateDocument,
 	} = useFileSession({
 		...(initialFileRequest ? { initialRequest: initialFileRequest } : {}),
 		read: readFile,
@@ -514,6 +516,11 @@ function FilesViewContent({
 	]);
 
 	const explorerOnly = !metadata?.relativePath;
+	const outsideWorkspace =
+		!explorerOnly &&
+		workspaceFolders.length > 0 &&
+		Boolean(requestedWorkspaceDirectory) &&
+		!workspaceFolders.some((folder) => folder.path === requestedWorkspaceDirectory);
 	const shouldLoadWorkspaceList = Boolean(activeWorkspaceDirectory) && explorerOnly;
 	const workspaceListQuery = useQuery({
 		queryKey: filesListQueryKey(workspaceListDirectory),
@@ -602,10 +609,45 @@ function FilesViewContent({
 	}, [attachedEditor, editorDocument, file, revealColumn, revealLine]);
 
 	const dirtyRef = useLatestRef(dirty);
-	const closeGuard = dirty
-		? () => new Promise<boolean>((resolve) => setCloseRequest({ resolve }))
-		: null;
-	useCloseGuard(workSessionId, paneId, closeGuard);
+	/**
+	 * Follows a rename of the open file: the document moves to the new path
+	 * with its unsaved edits, and the pane's coming object change is marked
+	 * handled so it doesn't reopen (and prompt for) the file. A document still
+	 * loading or that failed to load holds nothing to carry, so it is left to
+	 * the pane's object change, which opens the file at its new path.
+	 */
+	const relocate = (path: string) => {
+		if (!file || fileLoading) return;
+		const target = filePaneTarget(
+			{ object: { type: FILE_OBJECT_TYPE, id: path }, metadata: {} },
+			workspaceFolders,
+		);
+		if (!target) return;
+		relocateDocument(target);
+		if (currentDocument) {
+			const next = documentKey(target.workspaceDirectory, target.relativePath);
+			setChosenMode((chosen) =>
+				chosen?.document === currentDocument ? { ...chosen, document: next } : chosen,
+			);
+		}
+		handledFileRequestRef.current = fileRequestKey(
+			target.workspaceDirectory,
+			target.relativePath,
+			positiveInteger(metadata?.line),
+			positiveInteger(metadata?.column),
+			metadata?.revealRequest,
+		);
+	};
+	useOpenDocument(workSessionId, paneId, {
+		path: () =>
+			documentWorkspaceDirectory && selectedPath
+				? absoluteFilePath(documentWorkspaceDirectory, selectedPath)
+				: null,
+		dirty: () => dirty,
+		saving: () => saving,
+		relocate,
+		confirmClose: () => new Promise<boolean>((resolve) => setCloseRequest({ resolve })),
+	});
 
 	useEffect(() => {
 		const onKeyDown = (event: KeyboardEvent) => {
@@ -822,6 +864,7 @@ function FilesViewContent({
 								truncated={listTruncated}
 								workspaceDirectory={activeWorkspaceDirectory}
 								workspaceFolders={workspaceFolders}
+								workSessionId={workSessionId}
 							/>
 						</aside>
 					) : (
@@ -835,14 +878,16 @@ function FilesViewContent({
 										<EmptyTitle>Opening file…</EmptyTitle>
 									</EmptyHeader>
 								</Empty>
-							) : fileError ? (
+							) : fileError || (!file && outsideWorkspace) ? (
 								<Empty data-qa-id="files-file-error">
 									<EmptyHeader>
 										<EmptyMedia variant="icon">
 											<CircleAlertIcon aria-hidden="true" />
 										</EmptyMedia>
 										<EmptyTitle>Could not open the file</EmptyTitle>
-										<EmptyDescription>{fileError}</EmptyDescription>
+										<EmptyDescription>
+											{fileError ?? "This file is outside the current workspace."}
+										</EmptyDescription>
 									</EmptyHeader>
 								</Empty>
 							) : selectedPath && isNotebookFile(selectedPath) ? (
@@ -927,6 +972,7 @@ function FilesViewContent({
 												read={readForMarkdown}
 												relativePath={selectedPath}
 												workspaceDirectory={documentWorkspaceDirectory ?? activeWorkspaceDirectory}
+												workSessionId={workSessionId}
 											/>
 										)}
 									</FindScope>

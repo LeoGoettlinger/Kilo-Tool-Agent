@@ -670,6 +670,50 @@ describe("Self-describing solo tool rows", () => {
 		expect(queryByRole("button")).toBeNull();
 	});
 
+	it("keeps parallel command rows spinning without warning icons while auto-approve hides a permission", async () => {
+		const parts = [
+			{
+				...toolPart("call-1", "bash", { command: "ls /tmp", description: "List /tmp" }),
+				status: { type: "requires-action" as const, reason: "tool-calls" as const },
+			},
+			{
+				...toolPart("call-2", "bash", { command: "ls /var/tmp", description: "List /var/tmp" }),
+				status: { type: "requires-action" as const, reason: "tool-calls" as const },
+			},
+		];
+		runtime.message.status = { type: "requires-action" };
+		runtime.permissions = [];
+
+		const { baseElement } = await renderActivity("terminal", parts, BashTerminal);
+
+		expect(baseElement.querySelectorAll(".text-warning")).toHaveLength(0);
+		expect(baseElement.textContent).toContain("Running 2 commands");
+		expect(baseElement.textContent).toContain("RunningList /tmp");
+		expect(baseElement.textContent).toContain("RunningList /var/tmp");
+		expect(baseElement.textContent).not.toContain("Ran");
+	});
+
+	it("marks only the command that owns a visible permission with a warning icon", async () => {
+		const parts = [
+			{
+				...toolPart("call-1", "bash", { command: "ls /tmp", description: "List /tmp" }),
+				status: { type: "requires-action" as const, reason: "tool-calls" as const },
+			},
+			{
+				...toolPart("call-2", "bash", { command: "rm -rf /tmp/x", description: "Clean temp" }),
+				status: { type: "requires-action" as const, reason: "tool-calls" as const },
+			},
+		];
+		runtime.message.status = { type: "requires-action" };
+		runtime.permissions = [{ tool: { messageID: "message-1", callID: "call-2" } }];
+
+		const { baseElement } = await renderActivity("terminal", parts, BashTerminal);
+
+		expect(baseElement.querySelectorAll(".text-warning")).toHaveLength(1);
+		expect(baseElement.textContent).toContain("RunningList /tmp");
+		expect(baseElement.textContent).toContain("RunningClean temp");
+	});
+
 	it("renders a quiet solo command as a single non-collapsible line", async () => {
 		runtime.message.status = { type: "complete" };
 		const { baseElement, queryByRole } = await renderActivity(
@@ -844,5 +888,302 @@ describe("Activity group settling", () => {
 		});
 		expect(getByRole("button", { name: "2 tools used" })).toBeDefined();
 		expect(queryByRole("button", { name: "Ran pnpm test" })).toBeNull();
+	});
+
+	it("does not flash Searching the codebase or drop the disclosure when a fast search joins a settled subgroup", async () => {
+		const search1 = toolPart("s-1", "glob", { pattern: "*.ts" });
+		const search2 = toolPart("s-2", "grep", { pattern: "alpha" });
+		const search3Running = {
+			...toolPart("s-3", "grep", { pattern: "beta" }),
+			status: { type: "running" as const },
+		};
+		const search3Done = { ...search3Running, status: { type: "complete" as const } };
+		const renderSearches = (parts: ToolCallMessagePartProps[]) => {
+			runtime.message.parts = parts;
+			const indices = parts.map((_, index) => index);
+			return (
+				<ActivityGroup group={{ indices }}>
+					<ActivitySubgroup group={{ indices }} kind="searching">
+						{parts.map((part) => (
+							<ToolCallFallback key={part.toolCallId} {...part} />
+						))}
+					</ActivitySubgroup>
+				</ActivityGroup>
+			);
+		};
+
+		runtime.message.status = { type: "running" };
+		const { baseElement, getByRole, rerender } = await mount(renderSearches([search1, search2]), {
+			fakeTimers: true,
+		});
+		expect(getByRole("button", { name: "2 searches" })).toBeDefined();
+
+		// A 3rd search starts and completes quickly (< 500ms): no flash to "Searching the codebase".
+		rerender(renderSearches([search1, search2, search3Running]));
+		expect(getByRole("button", { name: "2 searches" })).toBeDefined();
+		expect(baseElement.textContent).not.toContain("Searching");
+
+		await act(async () => {
+			await vi.advanceTimersByTimeAsync(100);
+		});
+		expect(baseElement.textContent).not.toContain("Searching");
+
+		rerender(renderSearches([search1, search2, search3Done]));
+		expect(getByRole("button", { name: "3 searches" })).toBeDefined();
+		expect(baseElement.textContent).not.toContain("Searching");
+	});
+
+	it("switches a settled subgroup to its live label if a newly added item runs past the grace period", async () => {
+		const search1 = toolPart("s-1", "glob", { pattern: "*.ts" });
+		const search2 = toolPart("s-2", "grep", { pattern: "alpha" });
+		const search3Running = {
+			...toolPart("s-3", "grep", { pattern: "beta" }),
+			status: { type: "running" as const },
+		};
+		const renderSearches = (parts: ToolCallMessagePartProps[]) => {
+			runtime.message.parts = parts;
+			const indices = parts.map((_, index) => index);
+			return (
+				<ActivityGroup group={{ indices }}>
+					<ActivitySubgroup group={{ indices }} kind="searching">
+						{parts.map((part) => (
+							<ToolCallFallback key={part.toolCallId} {...part} />
+						))}
+					</ActivitySubgroup>
+				</ActivityGroup>
+			);
+		};
+
+		runtime.message.status = { type: "running" };
+		const { baseElement, getByRole, rerender } = await mount(renderSearches([search1, search2]), {
+			fakeTimers: true,
+		});
+		expect(getByRole("button", { name: "2 searches" })).toBeDefined();
+
+		rerender(renderSearches([search1, search2, search3Running]));
+		expect(getByRole("button", { name: "2 searches" })).toBeDefined();
+		expect(baseElement.textContent).not.toContain("Searching");
+
+		await act(async () => {
+			await vi.advanceTimersByTimeAsync(500);
+		});
+		expect(baseElement.textContent).toContain("Searching");
+		expect(baseElement.textContent).toContain("the codebase");
+	});
+
+	it("does not flash Searching the codebase in a multi-segment group when a fast search joins the settling segment, but enters live immediately for a new segment", async () => {
+		const edit1 = toolPart("e-1", "edit", { file_path: "/src/a.ts" });
+		const search1Running = {
+			...toolPart("s-1", "glob", { pattern: "*.ts" }),
+			status: { type: "running" as const },
+		};
+		const search1Done = { ...search1Running, status: { type: "complete" as const } };
+		const search2Running = {
+			...toolPart("s-2", "grep", { pattern: "alpha" }),
+			status: { type: "running" as const },
+		};
+		const search2Done = { ...search2Running, status: { type: "complete" as const } };
+		const readRunning = {
+			...readPart("r-1", "/src/a.ts"),
+			status: { type: "running" as const },
+		};
+		const renderMulti = (
+			searches: ToolCallMessagePartProps[],
+			extraRead?: ToolCallMessagePartProps,
+		) => {
+			const parts = extraRead ? [edit1, ...searches, extraRead] : [edit1, ...searches];
+			runtime.message.parts = parts;
+			const searchIndices = searches.map((_, index) => index + 1);
+			return (
+				<ActivityGroup group={{ indices: parts.map((_, index) => index) }}>
+					<ActivitySubgroup group={{ indices: [0] }} kind="editing">
+						<ToolCallFallback {...edit1} />
+					</ActivitySubgroup>
+					<ActivitySubgroup group={{ indices: searchIndices }} kind="searching">
+						{searches.map((part) => (
+							<ToolCallFallback key={part.toolCallId} {...part} />
+						))}
+					</ActivitySubgroup>
+					{extraRead ? (
+						<ActivitySubgroup group={{ indices: [parts.length - 1] }} kind="reading">
+							<ReadActivity {...extraRead} />
+						</ActivitySubgroup>
+					) : null}
+				</ActivityGroup>
+			);
+		};
+
+		runtime.message.status = { type: "running" };
+		const { baseElement, getByRole, rerender } = await mount(renderMulti([search1Running]), {
+			fakeTimers: true,
+		});
+		// Brand-new segment enters live immediately.
+		expect(getByRole("button", { name: "Searching the codebase" })).toBeDefined();
+
+		rerender(renderMulti([search1Done]));
+		expect(getByRole("button", { name: "1 search" })).toBeDefined();
+
+		// 2nd search joins the settling segment: stays on "1 search" instead of flashing.
+		rerender(renderMulti([search1Done, search2Running]));
+		expect(getByRole("button", { name: "1 search" })).toBeDefined();
+		expect(baseElement.textContent).not.toContain("Searching");
+
+		rerender(renderMulti([search1Done, search2Done]));
+		expect(getByRole("button", { name: "2 searches" })).toBeDefined();
+
+		// Even after the 1600ms settling hold expires (LLM thinking >1.6s between steps),
+		// a fast 3rd search in the same segment still does not flash "Searching the codebase".
+		await act(async () => {
+			await vi.advanceTimersByTimeAsync(1600);
+		});
+		expect(getByRole("button", { name: "3 tools used" })).toBeDefined();
+
+		const search3Running = {
+			...toolPart("s-3", "grep", { pattern: "beta" }),
+			status: { type: "running" as const },
+		};
+		const search3Done = { ...search3Running, status: { type: "complete" as const } };
+		rerender(renderMulti([search1Done, search2Done, search3Running]));
+		expect(getByRole("button", { name: "3 tools used" })).toBeDefined();
+		expect(baseElement.textContent).not.toContain("Searching");
+
+		rerender(renderMulti([search1Done, search2Done, search3Done]));
+		expect(getByRole("button", { name: "3 searches" })).toBeDefined();
+
+		// A new segment (reading) enters live immediately with no delay.
+		rerender(renderMulti([search1Done, search2Done, search3Done], readRunning));
+		expect(getByRole("button", { name: "Reading a.ts" })).toBeDefined();
+	});
+
+	it("updates the trigger label in place without cross-fading when new items join a settling group", async () => {
+		const thought = {
+			type: "reasoning",
+			text: "Checking the files.",
+			status: { type: "complete" as const },
+		} as unknown as ToolCallMessagePartProps;
+		const reads = [
+			readPart("r-1", "/src/a.ts"),
+			readPart("r-2", "/src/b.ts"),
+			readPart("r-3", "/src/c.ts"),
+		];
+		const read4Running = {
+			...readPart("r-4", "/src/d.ts"),
+			status: { type: "running" as const },
+		};
+		const read4Done = { ...read4Running, status: { type: "complete" as const } };
+		const renderReads = (readParts: ToolCallMessagePartProps[]) => {
+			const parts = [thought, ...readParts];
+			runtime.message.parts = parts;
+			const readIndices = readParts.map((_, index) => index + 1);
+			return (
+				<ActivityGroup group={{ indices: parts.map((_, index) => index) }}>
+					<ActivitySubgroup group={{ indices: [0] }} kind="thinking">
+						<div>Checking the files.</div>
+					</ActivitySubgroup>
+					<ActivitySubgroup group={{ indices: readIndices }} kind="reading">
+						{readParts.map((part) => (
+							<ReadActivity key={part.toolCallId} {...part} />
+						))}
+					</ActivitySubgroup>
+				</ActivityGroup>
+			);
+		};
+
+		runtime.message.status = { type: "running" };
+		const { getByRole, rerender } = await mount(
+			renderReads([reads[0]!, reads[1]!, { ...reads[2]!, status: { type: "running" as const } }]),
+			{ fakeTimers: true },
+		);
+		rerender(renderReads(reads));
+
+		const trigger = getByRole("button", { name: "Read 3 files" });
+		const labelNode = trigger.querySelector("span.block.truncate");
+		expect(labelNode).not.toBeNull();
+		expect(labelNode?.textContent).toBe("Read 3 files");
+
+		// A 4th read starts and finishes quickly: the trigger label updates in place
+		// without unmounting/remounting an AnimatePresence node.
+		rerender(renderReads([...reads, read4Running]));
+		expect(trigger.querySelector("span.block.truncate")).toBe(labelNode);
+		expect(labelNode?.textContent).toBe("Read 3 files");
+
+		rerender(renderReads([...reads, read4Done]));
+		expect(getByRole("button", { name: "Read 4 files" })).toBe(trigger);
+		expect(trigger.querySelectorAll("span.block.truncate")).toHaveLength(1);
+		expect(trigger.querySelector("span.block.truncate")).toBe(labelNode);
+		expect(labelNode?.textContent).toBe("Read 4 files");
+	});
+
+	it("does not flash expanded terminal output when transitioning from thinking to a solo running command", async () => {
+		const thinkingRunning = {
+			type: "reasoning",
+			text: "Planning the command.",
+			status: { type: "running" as const },
+		} as unknown as ToolCallMessagePartProps;
+		const thinkingDone = {
+			...thinkingRunning,
+			status: { type: "complete" as const },
+		} as unknown as ToolCallMessagePartProps;
+		const bashRunning = {
+			...toolPart("call-1", "bash", {
+				command: "echo hello && sleep 2",
+				description: "Print greeting",
+			}),
+			status: { type: "running" as const },
+		};
+
+		const renderTurn = (parts: ToolCallMessagePartProps[]) => {
+			runtime.message.parts = parts;
+			const indices = parts.map((_, index) => index);
+			return (
+				<ActivityGroup group={{ indices }}>
+					<ActivitySubgroup group={{ indices: [0] }} kind="thinking">
+						<div>Planning the command.</div>
+					</ActivitySubgroup>
+					{parts.length > 1 ? (
+						<ActivitySubgroup group={{ indices: [1] }} kind="terminal">
+							<BashTerminal {...parts[1]!} />
+						</ActivitySubgroup>
+					) : null}
+				</ActivityGroup>
+			);
+		};
+
+		runtime.message.status = { type: "running" };
+		runtime.message.metadata = {
+			custom: {
+				opencode: {
+					parts: [
+						{
+							type: "tool",
+							callID: "call-1",
+							state: { status: "running", metadata: { output: "hello\n" } },
+						},
+					],
+				},
+			},
+		};
+
+		const { getByRole, getByText, queryByText, rerender } = await mount(
+			renderTurn([thinkingRunning]),
+		);
+		expect(getByText("Planning the command.")).toBeDefined();
+
+		// Transition directly from open Thinking to a solo running bash command:
+		// the outer collapsible closes over 200ms and must never mount the terminal
+		// command/output block inside the closing panel.
+		rerender(renderTurn([thinkingDone, bashRunning]));
+
+		const groupTrigger = getByRole("button", { name: "Running Print greeting" });
+		expect(groupTrigger.getAttribute("aria-expanded")).toBe("false");
+		expect(queryByText("$ echo hello && sleep 2")).toBeNull();
+		expect(queryByText("hello")).toBeNull();
+
+		// Manually expanding the group and then the running terminal row still works.
+		fireEvent.click(groupTrigger);
+		expect(getByRole("button", { name: "Show less" }).getAttribute("aria-expanded")).toBe("true");
+		fireEvent.click(getByRole("button", { name: "Running Print greeting" }));
+		expect(getByText("$ echo hello && sleep 2")).toBeDefined();
+		expect(getByText("hello")).toBeDefined();
 	});
 });

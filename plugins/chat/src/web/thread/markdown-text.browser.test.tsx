@@ -94,7 +94,7 @@ const badgePlugin = {
 		contributes: { extensions: { "kilo.chat/markdown-extension": [{ id: "test-badge" }] } },
 	},
 	entry: {
-		activate(sdk) {
+		register(sdk) {
 			sdk.extensions.implement(MarkdownExtension, "test-badge", testBadge);
 		},
 	} satisfies PluginEntry,

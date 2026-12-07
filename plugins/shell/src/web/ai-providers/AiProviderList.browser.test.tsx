@@ -1,9 +1,12 @@
+import { StrictMode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
 import {
 	definePlugin,
+	KernelClipboard,
 	KernelError,
+	KernelOs,
 	type DomainObjectProvider,
 	type PluginEntry,
 } from "@kilo-desktop/kernel";
@@ -13,6 +16,7 @@ import {
 	CORE_DEFINITIONS,
 	Models,
 	type AiProvider,
+	type AiProviderOAuthAuthorization,
 	type CustomAiProvider,
 	type ModelsState,
 } from "@kilo-desktop/plugin-core/contracts";
@@ -96,23 +100,85 @@ function fakeCore(options: FakeModelsOptions) {
 		update: (current: Record<string, AiProvider>) => Record<string, AiProvider>,
 	) => models!.update((state) => ({ ...state, aiProviders: update(state.aiProviders) }));
 
+	const oauthAuthorization: { current: AiProviderOAuthAuthorization } = {
+		current: {
+			url: "https://chatgpt.com/oauth/authorize",
+			method: "auto",
+			instructions: "Complete authorization in your browser.",
+		},
+	};
+	let completeResolver: (() => void) | undefined;
+	const deferNextOAuthComplete = () => {
+		let resolve!: () => void;
+		const promise = new Promise<void>((res) => {
+			resolve = res;
+		});
+		completeResolver = resolve;
+		return promise;
+	};
+	let pendingOAuthComplete: Promise<void> | undefined;
+
 	const methods = {
 		refresh: vi.fn(async () => {
 			await guard("refresh");
 			models!.update((state) => ({ ...state, ready: true }));
 		}),
-		connectAiProvider: vi.fn(async ({ aiProviderId }: { aiProviderId: string; apiKey: string }) => {
-			await guard("connectAiProvider");
-			setProviders((current) => ({
-				...current,
-				[aiProviderId]: {
-					...current[aiProviderId]!,
-					connected: true,
-					source: "api",
-					canDisconnect: true,
-				},
-			}));
-		}),
+		connectAiProvider: vi.fn(
+			async ({
+				aiProviderId,
+			}: {
+				aiProviderId: string;
+				apiKey: string;
+				metadata?: Record<string, string> | undefined;
+			}) => {
+				await guard("connectAiProvider");
+				setProviders((current) => ({
+					...current,
+					[aiProviderId]: {
+						...current[aiProviderId]!,
+						connected: true,
+						source: "api",
+						canDisconnect: true,
+					},
+				}));
+			},
+		),
+		authorizeAiProviderOAuth: vi.fn(
+			async (_input: {
+				aiProviderId: string;
+				method: number;
+				inputs?: Record<string, string> | undefined;
+			}) => {
+				await guard("authorizeAiProviderOAuth");
+				return oauthAuthorization.current;
+			},
+		),
+		completeAiProviderOAuth: vi.fn(
+			async ({
+				aiProviderId,
+			}: {
+				aiProviderId: string;
+				method: number;
+				code?: string | undefined;
+			}) => {
+				await guard("completeAiProviderOAuth");
+				if (pendingOAuthComplete) {
+					const gate = pendingOAuthComplete;
+					pendingOAuthComplete = undefined;
+					await gate;
+				}
+				setProviders((current) => ({
+					...current,
+					[aiProviderId]: {
+						...current[aiProviderId]!,
+						connected: true,
+						source: "oauth",
+						canDisconnect: true,
+					},
+				}));
+			},
+		),
+		cancelAiProviderOAuth: vi.fn((_input: { aiProviderId: string }) => undefined),
 		disconnectAiProvider: vi.fn(async ({ aiProviderId }: { aiProviderId: string }) => {
 			await guard("disconnectAiProvider");
 			setProviders((current) => {
@@ -136,6 +202,9 @@ function fakeCore(options: FakeModelsOptions) {
 		presentEnv: vi.fn(async ({ names }: { names: string[] }) => ({ names })),
 	};
 
+	const openExternal = vi.fn((_url: string) => true);
+	const writeText = vi.fn((_text: string) => undefined);
+
 	const initialState: ModelsState = {
 		ready: options.ready ?? true,
 		followingAccount: false,
@@ -146,8 +215,8 @@ function fakeCore(options: FakeModelsOptions) {
 		gatewayCatalog: { details: [], fetchedAt: null },
 	};
 	const main: PluginEntry = definePlugin({
-		activate(sdk) {
-			models = sdk.domainObjects.provide(Models, {
+		register(sdk) {
+			models = sdk.domainObjects.provide(Models, () => ({
 				initialState,
 				methods: {
 					...methods,
@@ -157,12 +226,21 @@ function fakeCore(options: FakeModelsOptions) {
 					setFavorite: () => undefined,
 					setAutoFreeModels: () => undefined,
 				},
-			});
+			}));
 		},
 	});
 	return {
 		main,
 		methods,
+		openExternal,
+		writeText,
+		setOAuthAuthorization: (next: AiProviderOAuthAuthorization) => {
+			oauthAuthorization.current = next;
+		},
+		deferOAuthComplete: () => {
+			pendingOAuthComplete = deferNextOAuthComplete();
+			return () => completeResolver?.();
+		},
 		failNext: (method: keyof typeof methods, error: Error) =>
 			failures.set(method, [...(failures.get(method) ?? []), error]),
 		hangNext: (method: keyof typeof methods) => hangs.add(method),
@@ -175,6 +253,14 @@ function AiProvidersPage() {
 	return <AiProviderList hiddenAiProviderIds={["kilo"]} />;
 }
 
+function StrictAiProvidersPage() {
+	return (
+		<StrictMode>
+			<AiProviderList hiddenAiProviderIds={["kilo"]} />
+		</StrictMode>
+	);
+}
+
 let host: PluginHost | undefined;
 
 afterEach(async () => {
@@ -185,6 +271,7 @@ afterEach(async () => {
 async function renderList(
 	options: FakeModelsOptions & {
 		withoutModels?: boolean;
+		strict?: boolean;
 		/** Queues failures or hangs before the list first renders. */
 		setup?: (core: ReturnType<typeof fakeCore>) => void;
 	} = {},
@@ -202,9 +289,9 @@ async function renderList(
 				manifest: shellManifest,
 				definitions: SHELL_DEFINITIONS,
 				web: definePlugin({
-					activate(sdk) {
+					register(sdk) {
 						sdk.extensions.implement(SettingsSection, "ai-providers", {
-							component: AiProvidersPage,
+							component: options.strict ? StrictAiProvidersPage : AiProvidersPage,
 						});
 					},
 				}),
@@ -212,6 +299,21 @@ async function renderList(
 		],
 		{ host: { desktop: true } },
 	);
+	host.main.kernelSdk.domainObjects.provide(KernelOs, () => ({
+		initialState: {},
+		methods: {
+			openExternal: ({ url }) => core.openExternal(url),
+			showItemInFolder: () => {},
+			showLogs: () => ({ revealed: true }),
+			logFilePath: () => "/logs/main.log",
+		},
+	}));
+	host.main.kernelSdk.domainObjects.provide(KernelClipboard, () => ({
+		initialState: {},
+		methods: {
+			writeText: ({ text }) => core.writeText(text),
+		},
+	}));
 	host.renderSlot(SettingsSection, {}, { select: (section) => section.component });
 	return { screen: page, ...core };
 }
@@ -302,9 +404,6 @@ describe("AiProviderList", () => {
 		await screen.getByTestId("kilo-providers-add-provider").click();
 		const dialog = screen.getByTestId("kilo-providers-add-dialog");
 		await expect.element(dialog.getByRole("heading", { name: "Add AI Provider" })).toBeVisible();
-		await expect
-			.element(screen.getByTestId("kilo-providers-add-progress-label"))
-			.toHaveTextContent("1 of 2");
 		await expect.element(screen.getByTestId("kilo-providers-add-anthropic")).toBeVisible();
 		await expect.element(screen.getByTestId("kilo-providers-add-openai")).not.toBeInTheDocument();
 		await expect.element(screen.getByTestId("kilo-providers-add-kilo")).not.toBeInTheDocument();
@@ -317,9 +416,6 @@ describe("AiProviderList", () => {
 		await expect
 			.element(screen.getByRole("heading", { name: "Add custom AI provider" }))
 			.toBeVisible();
-		await expect
-			.element(screen.getByTestId("kilo-providers-add-progress-label"))
-			.not.toBeInTheDocument();
 		await expect.element(screen.getByRole("button", { name: "Back" })).not.toBeInTheDocument();
 		await expect.element(screen.getByRole("button", { name: "Cancel" })).toBeVisible();
 	});
@@ -329,9 +425,6 @@ describe("AiProviderList", () => {
 		await screen.getByTestId("kilo-providers-add-provider").click();
 		await screen.getByTestId("kilo-providers-add-anthropic").click();
 		await expect.element(screen.getByRole("heading", { name: "Add Anthropic" })).toBeVisible();
-		await expect
-			.element(screen.getByTestId("kilo-providers-add-progress-label"))
-			.toHaveTextContent("2 of 2");
 		await screen.getByTestId("kilo-providers-connect").click();
 		await expect.element(screen.getByText("API key is required")).toBeVisible();
 
@@ -350,6 +443,7 @@ describe("AiProviderList", () => {
 		await expect
 			.element(screen.getByTestId("kilo-providers-row-anthropic").getByText("API key"))
 			.toBeVisible();
+		await expect.element(screen.getByTestId("kilo-providers-add-provider")).toBeEnabled();
 	});
 
 	it("keeps the connect dialog open with the reason a key was refused", async () => {
@@ -769,5 +863,280 @@ describe("AiProviderList", () => {
 		setProviders(aiProviders(["deepseek"]));
 
 		await expect.element(screen.getByTestId("kilo-providers-row-deepseek")).toBeVisible();
+	});
+
+	it("shows recommended providers above a searchable list of all other catalog providers", async () => {
+		const { screen, methods } = await renderList({
+			aiProviders: aiProviders(
+				[],
+				[
+					{
+						...catalog("groq", "Groq", false),
+						description: "Ultra-fast inference",
+					},
+					{
+						...catalog("mistral", "Mistral AI", false),
+						description: "European frontier models",
+					},
+				],
+			),
+		});
+
+		await screen.getByTestId("kilo-providers-add-provider").click();
+		await expect.element(screen.getByTestId("kilo-providers-add-recommended")).toBeVisible();
+		await expect.element(screen.getByTestId("kilo-providers-add-all")).toBeVisible();
+		await expect.element(screen.getByTestId("kilo-providers-add-groq")).toBeVisible();
+		await expect.element(screen.getByTestId("kilo-providers-add-mistral")).toBeVisible();
+
+		await screen.getByTestId("kilo-providers-add-search").fill("mistral");
+		await expect
+			.element(screen.getByTestId("kilo-providers-add-recommended"))
+			.not.toBeInTheDocument();
+		await expect.element(screen.getByTestId("kilo-providers-add-mistral")).toBeVisible();
+		await expect.element(screen.getByTestId("kilo-providers-add-groq")).not.toBeInTheDocument();
+
+		await screen.getByTestId("kilo-providers-add-mistral").click();
+		await expect.element(screen.getByRole("heading", { name: "Add Mistral AI" })).toBeVisible();
+		await screen.getByTestId("kilo-providers-api-key").fill("sk-mistral");
+		await screen.getByTestId("kilo-providers-connect").click();
+
+		await vi.waitFor(() =>
+			expect(methods.connectAiProvider).toHaveBeenCalledWith(
+				{ aiProviderId: "mistral", apiKey: "sk-mistral" },
+				expect.anything(),
+			),
+		);
+		await expect.element(screen.getByTestId("kilo-providers-row-mistral")).toBeVisible();
+	});
+
+	it("re-enables Add AI Provider after adding and removing a provider under StrictMode", async () => {
+		const { screen } = await renderList({ strict: true });
+
+		await screen.getByTestId("kilo-providers-add-provider").click();
+		await screen.getByTestId("kilo-providers-add-anthropic").click();
+		await screen.getByTestId("kilo-providers-api-key").fill("sk-ant");
+		await screen.getByTestId("kilo-providers-connect").click();
+
+		await expect.element(screen.getByTestId("kilo-providers-row-anthropic")).toBeVisible();
+		await expect.element(screen.getByTestId("kilo-providers-add-provider")).toBeEnabled();
+
+		await screen.getByTestId("kilo-providers-delete-anthropic").click();
+		await expect
+			.element(screen.getByTestId("kilo-providers-row-anthropic"))
+			.not.toBeInTheDocument();
+		await expect.element(screen.getByTestId("kilo-providers-add-provider")).toBeEnabled();
+	});
+
+	it("lets the user pick between OAuth methods and API key when a provider offers custom auth options", async () => {
+		const openaiWithAuth: AiProvider = {
+			...catalog("openai", "OpenAI", false),
+			authMethods: [
+				{ type: "oauth", label: "ChatGPT Pro/Plus (browser)" },
+				{ type: "oauth", label: "ChatGPT Pro/Plus (headless)" },
+				{ type: "api", label: "Manually enter API Key" },
+			],
+		};
+		const { screen, methods, openExternal, writeText, setOAuthAuthorization, deferOAuthComplete } =
+			await renderList({
+				strict: true,
+				aiProviders: {
+					...aiProviders(),
+					openai: openaiWithAuth,
+				},
+			});
+
+		await screen.getByTestId("kilo-providers-add-provider").click();
+		await screen.getByTestId("kilo-providers-add-openai").click();
+
+		await expect.element(screen.getByTestId("kilo-providers-auth-methods")).toBeVisible();
+		await expect
+			.element(screen.getByTestId("kilo-providers-auth-method-0"))
+			.toHaveTextContent("ChatGPT Pro/Plus (browser)");
+		await expect
+			.element(screen.getByTestId("kilo-providers-auth-method-1"))
+			.toHaveTextContent("ChatGPT Pro/Plus (headless)");
+		await expect
+			.element(screen.getByTestId("kilo-providers-auth-method-2"))
+			.toHaveTextContent("Manually enter API Key");
+
+		// Headless OAuth displays confirmation code and allows copying before completion
+		setOAuthAuthorization({
+			url: "https://auth.openai.com/codex/device",
+			method: "auto",
+			instructions: "Enter code: ABCD-1234",
+		});
+		const finishOAuth = deferOAuthComplete();
+		await screen.getByTestId("kilo-providers-auth-method-1").click();
+
+		await expect
+			.element(screen.getByTestId("kilo-providers-oauth-device-code"))
+			.toHaveTextContent("ABCD-1234");
+		await vi.waitFor(() =>
+			expect(openExternal).toHaveBeenCalledWith("https://auth.openai.com/codex/device"),
+		);
+
+		await screen.getByTestId("kilo-providers-oauth-copy-code").click();
+		await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith("ABCD-1234"));
+
+		finishOAuth();
+		await vi.waitFor(() =>
+			expect(methods.completeAiProviderOAuth).toHaveBeenCalledWith(
+				{ aiProviderId: "openai", method: 1 },
+				expect.anything(),
+			),
+		);
+		await expect
+			.element(screen.getByTestId("kilo-providers-connect-dialog"))
+			.not.toBeInTheDocument();
+		await expect
+			.element(screen.getByTestId("kilo-providers-row-openai").getByText("ChatGPT"))
+			.toBeVisible();
+		await expect.element(screen.getByTestId("kilo-providers-delete-openai")).toBeVisible();
+	});
+
+	it("collects prompt metadata when connecting a provider with API key prompts", async () => {
+		const azureProvider: AiProvider = {
+			...catalog("azure", "Azure", false),
+			authMethods: [
+				{
+					type: "api",
+					label: "API key",
+					prompts: [
+						{
+							type: "select",
+							key: "endpointType",
+							message: "Endpoint type",
+							options: [
+								{ label: "Resource name", value: "resourceName" },
+								{ label: "Base URL", value: "baseURL" },
+							],
+						},
+						{
+							type: "text",
+							key: "resourceName",
+							message: "Resource name",
+							when: { key: "endpointType", op: "eq", value: "resourceName" },
+						},
+						{
+							type: "text",
+							key: "baseURL",
+							message: "Endpoint URL",
+							when: { key: "endpointType", op: "eq", value: "baseURL" },
+						},
+					],
+				},
+			],
+		};
+		const { screen, methods } = await renderList({
+			aiProviders: aiProviders([], [azureProvider]),
+		});
+
+		await screen.getByTestId("kilo-providers-add-provider").click();
+		await screen.getByTestId("kilo-providers-add-azure").click();
+		await screen.getByTestId("kilo-providers-api-key").fill("sk-azure");
+		await screen.getByTestId("kilo-providers-prompt-resourceName").fill("my-models");
+		await screen.getByTestId("kilo-providers-connect").click();
+
+		await vi.waitFor(() =>
+			expect(methods.connectAiProvider).toHaveBeenCalledWith(
+				{
+					aiProviderId: "azure",
+					apiKey: "sk-azure",
+					metadata: { endpointType: "resourceName", resourceName: "my-models" },
+				},
+				expect.anything(),
+			),
+		);
+		// Metadata-bearing API providers do not expose the bare key-only inline editor.
+		await expect.element(screen.getByTestId("kilo-providers-row-azure")).toBeVisible();
+		await expect.element(screen.getByTestId("kilo-providers-toggle-azure")).not.toBeInTheDocument();
+		await expect.element(screen.getByTestId("kilo-providers-delete-azure")).toBeVisible();
+	});
+
+	it("clears stale API connect errors when returning to the login method selector", async () => {
+		const bedrockProvider: AiProvider = {
+			...catalog("amazon-bedrock", "Amazon Bedrock", false),
+		};
+		const { screen, failNext } = await renderList({
+			aiProviders: aiProviders([], [bedrockProvider]),
+		});
+		failNext("connectAiProvider", new KernelError("BUSINESS", "Invalid Bedrock API key."));
+
+		await screen.getByTestId("kilo-providers-add-provider").click();
+		await screen.getByTestId("kilo-providers-add-amazon-bedrock").click();
+		await screen.getByTestId("kilo-providers-auth-method-1").click();
+		await screen.getByTestId("kilo-providers-api-key").fill("bad-key");
+		await screen.getByTestId("kilo-providers-connect").click();
+
+		const dialog = screen.getByTestId("kilo-providers-connect-dialog");
+		await expect.element(dialog.getByText("Invalid Bedrock API key.")).toBeVisible();
+		await screen.getByRole("button", { name: "Back" }).click();
+		await expect.element(screen.getByTestId("kilo-providers-auth-methods")).toBeVisible();
+		await screen.getByTestId("kilo-providers-auth-method-0").click();
+		await expect.element(dialog.getByText("Invalid Bedrock API key.")).not.toBeInTheDocument();
+	});
+
+	it("ignores late OAuth authorization resolution after the dialog closes", async () => {
+		let resolveAuthorize!: (auth: AiProviderOAuthAuthorization) => void;
+		const openaiWithAuth: AiProvider = {
+			...catalog("openai", "OpenAI", false),
+			authMethods: [
+				{ type: "oauth", label: "ChatGPT Pro/Plus (browser)" },
+				{ type: "api", label: "Manually enter API Key" },
+			],
+		};
+		const { screen, methods, openExternal } = await renderList({
+			aiProviders: {
+				...aiProviders(),
+				openai: openaiWithAuth,
+			},
+		});
+		methods.authorizeAiProviderOAuth.mockImplementationOnce(
+			() =>
+				new Promise<AiProviderOAuthAuthorization>((resolve) => {
+					resolveAuthorize = resolve;
+				}),
+		);
+
+		await screen.getByTestId("kilo-providers-add-provider").click();
+		await screen.getByTestId("kilo-providers-add-openai").click();
+		await screen.getByTestId("kilo-providers-auth-method-0").click();
+		await expect.element(screen.getByTestId("kilo-providers-oauth-authorizing")).toBeVisible();
+
+		await screen.getByRole("button", { name: "Close" }).click();
+		await expect
+			.element(screen.getByTestId("kilo-providers-connect-dialog"))
+			.not.toBeInTheDocument();
+
+		resolveAuthorize({
+			url: "https://chatgpt.com/oauth/authorize",
+			method: "auto",
+			instructions: "Complete authorization in your browser.",
+		});
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(openExternal).not.toHaveBeenCalled();
+		expect(methods.completeAiProviderOAuth).not.toHaveBeenCalled();
+	});
+
+	it("virtualizes the all-providers catalog list when many providers are available", async () => {
+		const many = Array.from({ length: 80 }, (_, index) =>
+			catalog(`extra-${String(index).padStart(3, "0")}`, `Extra Provider ${index}`, false),
+		);
+		const { screen } = await renderList({
+			aiProviders: aiProviders([], many),
+		});
+
+		await screen.getByTestId("kilo-providers-add-provider").click();
+		const list = screen.getByTestId("kilo-providers-add-all");
+		await expect.element(list).toBeVisible();
+		await expect.element(screen.getByTestId("kilo-providers-add-extra-000")).toBeVisible();
+
+		const renderedButtons = list.element().querySelectorAll("button").length;
+		expect(renderedButtons).toBeGreaterThan(0);
+		expect(renderedButtons).toBeLessThan(many.length);
+
+		await screen.getByTestId("kilo-providers-add-search").fill("Extra Provider 79");
+		await expect.element(screen.getByTestId("kilo-providers-add-extra-079")).toBeVisible();
 	});
 });

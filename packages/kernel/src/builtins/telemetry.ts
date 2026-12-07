@@ -36,6 +36,12 @@ export interface TelemetryEnvelope {
 /** What a sink implements, in main. A sink that throws is logged and skipped. */
 export interface TelemetrySink {
 	deliver(envelope: TelemetryEnvelope): void | Promise<void>;
+	/**
+	 * Called once at quit, after background tasks have stopped (so their last
+	 * events are already delivered): finish sending anything still pending.
+	 * Bounded by the kernel's overall stop cap.
+	 */
+	flush?(): Promise<void>;
 }
 
 /** Delivers events, e.g. to an analytics service. Every sink receives every event. */

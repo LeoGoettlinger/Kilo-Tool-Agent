@@ -311,40 +311,44 @@ function GitActions({
 				</DropdownMenu>
 			</ButtonGroup>
 			<Dialog
-				open={actions.pushError !== null}
+				open={actions.operationError?.open ?? false}
 				onOpenChange={(open) => {
 					if (!open) {
-						actions.dismissPushError();
+						actions.dismissOperationError();
 					}
 				}}
 			>
 				<DialogContent className="max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-xl">
 					<DialogHeader className="min-w-0 pr-6">
-						<DialogTitle>Unable to push</DialogTitle>
+						<DialogTitle>Unable to {actions.operationError?.operation}</DialogTitle>
 						<DialogDescription>
-							Git could not complete the push. Review the details below before trying again.
+							Git could not complete the {actions.operationError?.operation}. Review the details
+							below before trying again.
 						</DialogDescription>
 					</DialogHeader>
 					<ScrollArea className="h-[min(20rem,50dvh)] max-h-full min-h-0 min-w-0 rounded-md border">
 						<pre className="p-3 font-mono text-xs [overflow-wrap:anywhere] whitespace-pre-wrap">
-							{actions.pushError}
+							{actions.operationError?.details}
 						</pre>
 					</ScrollArea>
 					<DialogFooter>
-						<DialogClose render={<Button variant="outline" />} data-qa-id="git-push-error-close">
+						<DialogClose
+							render={<Button variant="outline" />}
+							data-qa-id="git-operation-error-close"
+						>
 							Close
 						</DialogClose>
 						{onAppendToChat ? (
 							<Button
-								data-qa-id="git-push-error-fix-in-chat"
+								data-qa-id="git-operation-error-fix-in-chat"
 								title="Add the error to your current chat draft without sending it"
 								onClick={() => {
-									const error = actions.pushError;
+									const error = actions.operationError;
 									if (error === null) return;
 									onAppendToChat(
-										`Git error output:\n${error}\n\nHelp me diagnose and fix the Git push failure above in ${workspaceDirectory}.`,
+										`Git error output:\n${error.details}\n\nHelp me diagnose and fix the Git ${error.operation} failure above in ${workspaceDirectory}.`,
 									);
-									actions.dismissPushError();
+									actions.dismissOperationError();
 								}}
 							>
 								<MessageSquareIcon data-icon="inline-start" />

@@ -27,7 +27,7 @@ const decorationsPlugin = {
 		},
 	}),
 	web: {
-		activate(sdk: PluginSdk) {
+		register(sdk: PluginSdk) {
 			sdk.extensions.implement(
 				WorkSessionDecoration,
 				"badge",

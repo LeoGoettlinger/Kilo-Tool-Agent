@@ -1,7 +1,5 @@
 import { KernelTelemetry, type PluginSdk } from "@kilo-desktop/kernel";
 
-import { Onboarding } from "../contracts";
-
 /**
  * Origin's paths for the main window's routes, so "Page Visit" continues
  * origin's series: origin redirected "/" to its chat page `/plugins/chat`.
@@ -23,13 +21,4 @@ export function shellTelemetry(sdk: PluginSdk): TrackShellEvent {
 			?.methods.track({ event, data })
 			.catch(() => {});
 	};
-}
-
-/** Reports onboarding being shown, completed or skipped, from its events. */
-export function trackOnboarding(sdk: PluginSdk, track: TrackShellEvent): void {
-	const onboarding = sdk.domainObjects.get(Onboarding);
-	if (!onboarding) return;
-	onboarding.on("shown", () => track("onboarding-shown"));
-	onboarding.on("completed", () => track("onboarding-completed"));
-	onboarding.on("skipped", () => track("onboarding-skipped"));
 }

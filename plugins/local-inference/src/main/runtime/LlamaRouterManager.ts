@@ -9,7 +9,7 @@ import type { Readable } from "node:stream";
 import { execa } from "execa";
 
 import type { LocalInferenceStatus, LocalModel } from "../../contracts";
-import { renderModelPreset } from "../integrations/kilo-provider-config";
+import { renderModelPreset, type LaunchRecipeLookup } from "../integrations/kilo-provider-config";
 import {
 	compactServerSettings,
 	renderRouterArgs,
@@ -59,6 +59,8 @@ export interface LlamaRouterManagerOptions {
 	readonly healthRetryDelayMs?: number;
 	readonly modelLoadTimeoutMs?: number;
 	readonly stopTimeoutMs?: number;
+	/** A model's `launch-recipe`, rendered into its preset section under the person's settings. */
+	readonly launchRecipe?: LaunchRecipeLookup;
 }
 
 function defaultSpawn(
@@ -333,7 +335,7 @@ export class LlamaRouterManager {
 	): Promise<LlamaRouterConnection | null> {
 		if (this.#disposed) throw new Error("Local inference has been disposed.");
 		this.#settings = settings;
-		const nextPreset = renderModelPreset(models);
+		const nextPreset = renderModelPreset(models, this.#options.launchRecipe);
 		if (!nextPreset) {
 			const inflight = this.#start;
 			await this.#stop();

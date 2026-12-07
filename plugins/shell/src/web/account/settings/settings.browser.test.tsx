@@ -16,7 +16,7 @@ const gatewayHost: HostedPlugin = {
 		contributes: { extensions: { "kilo.shell/dialog": [{ id: "gateway", title: "Gateway" }] } },
 	}),
 	web: {
-		activate: (sdk) => {
+		register: (sdk) => {
 			sdk.extensions.implement(Dialog, "gateway", () => (
 				<div data-qa-id="hosted-gateway">
 					<KiloGatewayAccountPanel />
@@ -63,6 +63,55 @@ describe("Kilo account panel", () => {
 		await page.getByTestId("account-kilo-sign-in").click();
 
 		await vi.waitFor(() => expect(methods.signIn).toHaveBeenCalled());
+	});
+
+	it("offers a retry when a managed sign-out did not finish", async () => {
+		const { methods } = await openAccountPanel({
+			account: { ...SIGNED_IN, signOutError: "Sign-out didn’t finish; retry" },
+		});
+
+		await expect
+			.element(page.getByTestId("account-kilo-signout-message"))
+			.toHaveTextContent("Sign-out didn’t finish; retry");
+		await expect.element(page.getByTestId("account-kilo-email")).toBeInTheDocument();
+
+		await page.getByTestId("account-kilo-signout-retry").click();
+		await vi.waitFor(() => expect(methods.signOut).toHaveBeenCalled());
+	});
+
+	it("keeps the retry notice while signed out after a durable revocation fence", async () => {
+		const { methods } = await openAccountPanel({
+			account: {
+				...SIGNED_OUT,
+				signOutError: "Sign-out didn’t finish; retry",
+			},
+		});
+
+		await expect
+			.element(page.getByTestId("account-kilo-row").getByText("Not signed in."))
+			.toBeInTheDocument();
+		await expect
+			.element(page.getByTestId("account-kilo-signout-message"))
+			.toHaveTextContent("Sign-out didn’t finish; retry");
+		await expect.element(page.getByTestId("account-kilo-sign-in")).not.toBeInTheDocument();
+		await page.getByTestId("account-kilo-signout-retry").click();
+		await vi.waitFor(() => expect(methods.signOut).toHaveBeenCalled());
+	});
+
+	it("shows the bounded managed rate-limit message", async () => {
+		await openAccountPanel({
+			account: {
+				...SIGNED_OUT,
+				deviceSignIn: {
+					status: "error",
+					error: "Too many sign-in attempts. Try again in 42 seconds.",
+				},
+			},
+		});
+
+		await expect
+			.element(page.getByTestId("kilo-account-device-error"))
+			.toHaveTextContent("Too many sign-in attempts. Try again in 42 seconds.");
 	});
 
 	it("shows the signed-in account's balance, organization and Kilo Pass", async () => {

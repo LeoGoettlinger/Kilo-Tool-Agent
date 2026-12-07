@@ -1,4 +1,4 @@
-import { type DomainObjectProvider, type PluginSdk } from "@kilo-desktop/kernel";
+import { type PluginSdk } from "@kilo-desktop/kernel";
 
 import { Navigation, Notifications, type Notice } from "../contracts";
 import { createWindowTarget } from "./window-target";
@@ -12,17 +12,16 @@ import { createWindowTarget } from "./window-target";
  * caller's own id.
  */
 export function provideNotifications(sdk: PluginSdk): void {
-	const target = createWindowTarget(sdk, {
-		frameWindows: () => Object.keys(sdk.domainObjects.get(Navigation)?.getState().windows ?? {}),
-	});
+	sdk.domainObjects.provide(Notifications, (ctx) => {
+		const target = createWindowTarget(ctx, {
+			frameWindows: () => Object.keys(ctx.domainObjects.get(Navigation)?.getState().windows ?? {}),
+		});
 
-	const notifications: DomainObjectProvider<typeof Notifications> = sdk.domainObjects.provide(
-		Notifications,
-		{
+		return {
 			initialState: { notices: {} },
 			methods: {
 				toast: ({ windowId, ...content }, caller) => {
-					notifications.emit("toast", {
+					ctx.emit("toast", {
 						...content,
 						windowId: target(windowId, caller),
 						pluginId: caller.pluginId,
@@ -36,16 +35,16 @@ export function provideNotifications(sdk: PluginSdk): void {
 						pluginId: caller.pluginId,
 						createdAt: Date.now(),
 					};
-					notifications.setState({ notices: { ...notifications.state.notices, [key]: notice } });
+					ctx.setState({ notices: { ...ctx.state.notices, [key]: notice } });
 					return key;
 				},
 				dismiss: ({ id }, caller) => {
-					const { notices } = notifications.state;
+					const { notices } = ctx.state;
 					const key = id in notices ? id : `${caller.pluginId}/${id}`;
 					const { [key]: dismissed, ...rest } = notices;
-					if (dismissed) notifications.setState({ notices: rest });
+					if (dismissed) ctx.setState({ notices: rest });
 				},
 			},
-		},
-	);
+		};
+	});
 }

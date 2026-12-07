@@ -30,16 +30,18 @@ sdk.extensions.implement(KernelCommand, "say-hello", async () => {
 
 The command's id is `example.hello/say-hello`. Metadata fields:
 
-| Field              | Meaning                                                                       |
-| ------------------ | ----------------------------------------------------------------------------- |
-| `title`            | Shown in the palette and Settings → Shortcuts                                 |
-| `category`         | Heading it is grouped under; `order` sorts within it (lower first)            |
-| `icon`             | Optional icon name                                                            |
-| `keybinding`       | Default shortcut(s) — see below                                               |
-| `palette`          | `false` keeps it out of the palette (default `true`)                          |
-| `repeatable`       | Runs again while the key is held (default `false`)                            |
-| `handledLocally`   | The owner handles the key itself (Enter in the composer): listed, never bound |
-| `when`, `priority` | As for every contribution                                                     |
+| Field               | Meaning                                                                                                                                 |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `title`             | Shown in the palette and Settings → Shortcuts                                                                                           |
+| `category`          | Heading it is grouped under; `order` sorts within it (lower first)                                                                      |
+| `icon`              | Optional icon name                                                                                                                      |
+| `keybinding`        | Default shortcut(s) — see below                                                                                                         |
+| `palette`           | `false` keeps it out of the palette (default `true`)                                                                                    |
+| `repeatable`        | Runs again while the key is held (default `false`)                                                                                      |
+| `handledLocally`    | The owner handles the key itself (Enter in the composer): listed, never bound                                                           |
+| `keybindingChoices` | With `handledLocally`: the keys the owner supports, default among them. Settings → Shortcuts shows a menu of them, never a key recorder |
+| `keybindingFollows` | With `keybindingChoices`: another command whose pick this one mirrors, taking its own choice at the same position. Nothing is stored    |
+| `when`, `priority`  | As for every contribution                                                                                                               |
 
 Run a command from code with `useKernel().commands.execute(id, args)` in
 React (the handler gets `args`), e.g.

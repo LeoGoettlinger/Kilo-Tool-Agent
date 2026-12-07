@@ -27,7 +27,7 @@ const host = testPlugin("acme.host", {
 		],
 	},
 	definitions: { extensionPoints: [Server, Plain] },
-	entry: { activate: () => {} },
+	entry: { register: () => {} },
 });
 
 const contributor = testPlugin("acme.tools", {
@@ -41,7 +41,7 @@ const contributor = testPlugin("acme.tools", {
 			},
 		},
 	},
-	entry: { activate: () => {} },
+	entry: { register: () => {} },
 });
 
 /** Each plugin's assets resolve under its own folder, as the host's do. */

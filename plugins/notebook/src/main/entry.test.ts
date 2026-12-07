@@ -23,6 +23,7 @@ import {
 	NOTEBOOK_HOST_PORT,
 	NOTEBOOK_PANE_KIND,
 	NOTEBOOK_TELEMETRY_FLAG,
+	Notebooks,
 	RUNTIMED_SERVICE_KEY,
 } from "../contracts/index.js";
 import { findRuntimedArtifact } from "../packaging/artifacts.js";
@@ -507,14 +508,14 @@ describe("kilo.notebook in main", () => {
 			message: vi.fn(() => ({ response: 0 })),
 		};
 		const openExternal = vi.fn(() => true);
-		host.main.kernelSdk.domainObjects.provide(KernelDialogs, {
+		host.main.kernelSdk.domainObjects.provide(KernelDialogs, () => ({
 			initialState: {},
 			methods: dialogs as never,
-		});
-		host.main.kernelSdk.domainObjects.provide(KernelOs, {
+		}));
+		host.main.kernelSdk.domainObjects.provide(KernelOs, () => ({
 			initialState: {},
 			methods: { openExternal } as never,
-		});
+		}));
 		await host.notebooks.methods.status(undefined);
 		const platform = host.services.options().platform.host!;
 		const filters = [{ name: "Notebooks", extensions: ["ipynb"] }];
@@ -593,6 +594,49 @@ describe("kilo.notebook in main", () => {
 		expect(openTelemetryRegistration.mock.lastCall?.[0]).toMatchObject({
 			socketPath: SOCKET_PATH,
 		});
+	});
+
+	it("closes telemetry, trust sessions, and runtime host in plugin stop() while domain objects are still alive", async () => {
+		let notebooksAliveOnTelemetryClose = false;
+		let notebooksAliveOnTrustClose = false;
+		const registration = {
+			updatePermission: vi.fn(async () => undefined),
+			close: vi.fn(async () => {
+				notebooksAliveOnTelemetryClose = host.main.kernelSdk.domainObjects.get(Notebooks) !== null;
+			}),
+		};
+		const trustSession = {
+			runtimeState$: { subscribe: () => ({ unsubscribe: () => undefined }) },
+			getDependencyStatus: vi.fn(async () => ({ trust: { needsApproval: false } })),
+			getRuntimeStatus: vi.fn(async () => ({ lifecycle: "Running" })),
+			approveTrust: vi.fn(async () => undefined),
+			restartKernel: vi.fn(async () => undefined),
+			syncEnvironment: vi.fn(async () => undefined),
+			close: vi.fn(async () => {
+				notebooksAliveOnTrustClose = host.main.kernelSdk.domainObjects.get(Notebooks) !== null;
+			}),
+		};
+		const host = await boot({
+			entry: {
+				openTelemetryRegistration: async () => registration,
+				openTrustSession: async () => trustSession as never,
+			},
+			allowed: true,
+			flags: { [NOTEBOOK_TELEMETRY_FLAG]: true },
+		});
+		await host.notebooks.methods.updateSettings({ trustNewNotebooks: true });
+		await host.notebooks.methods.status(undefined);
+		host.services.options().onNotebookConnected?.({ notebookId: NOTEBOOK_ID, untitled: true });
+
+		await vi.waitFor(() => expect(registration.updatePermission).toHaveBeenCalledWith(true), WAIT);
+		await vi.waitFor(() => expect(trustSession.getDependencyStatus).toHaveBeenCalled(), WAIT);
+
+		await host.main.stop();
+
+		expect(registration.close).toHaveBeenCalledOnce();
+		expect(trustSession.close).toHaveBeenCalledOnce();
+		expect(notebooksAliveOnTelemetryClose).toBe(true);
+		expect(notebooksAliveOnTrustClose).toBe(true);
 	});
 
 	it("activates without kilo.work-sessions, kilo.core and kilo.shell, warning of nothing", async () => {

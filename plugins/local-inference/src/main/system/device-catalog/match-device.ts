@@ -38,6 +38,18 @@ const GPU_ALIASES: ReadonlyArray<readonly [RegExp, keyof typeof GPU_DB]> = [
 	[/\bGB10(?:-1(?:-A)?)?\b/i, "DGX Spark"],
 ];
 
+/**
+ * Devices CanIRun doesn't list yet, kept apart from the synced catalogs so a
+ * sync never drops them. Remove an entry once CanIRun has it.
+ *
+ * RTX Spark (N1X): NVIDIA's RTX Spark porting guide, System Overview — up to
+ * 128 GB LPDDR5X shared by CPU and GPU on a 256-bit, 300 GB/s interface; 6,144
+ * Blackwell cores on the top SKU. Windows names the GPU "NVIDIA RTX Spark N1X".
+ */
+const LOCAL_GPU_DEVICES: ReadonlyArray<readonly [RegExp, string, GpuDeviceSpec]> = [
+	[/\bRTX\s*Spark\b|\bN1X\b/i, "RTX Spark N1X", { vram: 128, bw: 300, cores: 6_144 }],
+];
+
 const APPLE_BANDWIDTH_OVERRIDES: Readonly<Record<string, number>> = {
 	"m6 ultra": 1_200,
 	"m6 max": 614,
@@ -66,6 +78,9 @@ function longestMatchingEntry<T>(
 }
 
 export function matchCanIRunGpu(value: string): MatchedGpuDevice | null {
+	for (const [pattern, name, spec] of LOCAL_GPU_DEVICES) {
+		if (pattern.test(value)) return { name, ...spec };
+	}
 	for (const [pattern, canonicalName] of GPU_ALIASES) {
 		const spec = GPU_DB[canonicalName];
 		if (pattern.test(value) && spec) return { name: canonicalName, ...spec };

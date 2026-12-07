@@ -76,7 +76,7 @@ export function activatePanes(sdk: PluginSdk, options: PanesOptions = {}): void 
 	const createId = options.createId ?? (() => `pane_${randomUUID()}`);
 	const store = panesStore(sdk);
 
-	const panes: DomainObjectProvider<typeof Panes> = sdk.domainObjects.provide(Panes, {
+	const panes: DomainObjectProvider<typeof Panes> = sdk.domainObjects.provide(Panes, (ctx) => ({
 		initialState: { byWorkSession: store.snapshot().byWorkSession },
 		methods: {
 			open: (input) => openPane(input),
@@ -137,7 +137,12 @@ export function activatePanes(sdk: PluginSdk, options: PanesOptions = {}): void 
 				write(workSessionId, { ...of(workSessionId), arrangement });
 			},
 		},
-	});
+		start() {
+			ctx.domainObjects.get(WorkSessions)?.on("deleted", ({ workSession }) => {
+				if (store.snapshot().byWorkSession[workSession.id]) write(workSession.id, null);
+			});
+		},
+	}));
 
 	function openPane(input: OpenPaneInput): Pane {
 		const current = of(input.workSessionId);
@@ -247,9 +252,4 @@ export function activatePanes(sdk: PluginSdk, options: PanesOptions = {}): void 
 		const title = kindMetadata(kind)?.title ?? "Pane";
 		return ordinal > 1 ? `${title} ${ordinal}` : title;
 	}
-
-	const stopDeleted = sdk.domainObjects.get(WorkSessions)?.on("deleted", ({ workSession }) => {
-		if (store.snapshot().byWorkSession[workSession.id]) write(workSession.id, null);
-	});
-	sdk.onDispose(() => stopDeleted?.());
 }

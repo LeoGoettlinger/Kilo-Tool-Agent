@@ -6,6 +6,7 @@ import {
 	type VcsImplementation,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 
+import { BranchNamer } from "../../contracts";
 import {
 	createBranchNamer,
 	type ArmedChats,
@@ -74,95 +75,103 @@ function readArmed(saved: unknown): ArmedChats {
  *   session's chats are dropped.
  */
 export function activateBranchNamer(sdk: PluginSdk, { vcs }: BranchNamerOptions): void {
-	const store = mainHost(sdk).storage.kv<{ armed: unknown }>({
-		namespace: "branch-namer",
-		defaults: { armed: {} },
-	});
-	let workSessions: DomainObjectHandle<typeof WorkSessions> | undefined;
-	let chats: DomainObjectHandle<typeof Chats> | undefined;
+	sdk.domainObjects.provide(BranchNamer, (ctx) => {
+		const store = mainHost(ctx).storage.kv<{ armed: unknown }>({
+			namespace: "branch-namer",
+			defaults: { armed: {} },
+		});
+		let workSessions: DomainObjectHandle<typeof WorkSessions> | undefined;
+		let chats: DomainObjectHandle<typeof Chats> | undefined;
 
-	const target = (chatId: string): NamerTarget | null => {
-		const list = workSessions?.getState().workSessions ?? [];
-		const summaries = chats?.getState().chats ?? {};
-		const workSession = list.find((candidate) => candidate.chatIds.includes(chatId));
-		const branch = workSession?.branch;
-		const directory = workSession?.directory;
-		if (!workSession?.copyCreated || !branch || !directory || !vcs.isManagedBranch(branch)) {
-			return null;
-		}
-		if (!isOrphanedCopySession(list, workSession.id)) return null;
-		const soleRootChat = Object.values(summaries).every(
-			(chat) => chat.id === chatId || chat.parentId !== null || chat.directory !== directory,
-		);
-		return soleRootChat
-			? { workSessionId: workSession.id, directory, currentBranch: branch }
-			: null;
-	};
+		const target = (chatId: string): NamerTarget | null => {
+			const list = workSessions?.getState().workSessions ?? [];
+			const summaries = chats?.getState().chats ?? {};
+			const workSession = list.find((candidate) => candidate.chatIds.includes(chatId));
+			const branch = workSession?.branch;
+			const directory = workSession?.directory;
+			if (!workSession?.copyCreated || !branch || !directory || !vcs.isManagedBranch(branch)) {
+				return null;
+			}
+			if (!isOrphanedCopySession(list, workSession.id)) return null;
+			const soleRootChat = Object.values(summaries).every(
+				(chat) => chat.id === chatId || chat.parentId !== null || chat.directory !== directory,
+			);
+			return soleRootChat
+				? { workSessionId: workSession.id, directory, currentBranch: branch }
+				: null;
+		};
 
-	const namer = createBranchNamer({
-		target,
-		isBusy: (chatId) => {
-			const status = chats?.getState().chats[chatId]?.activity.status;
-			return status === "busy" || status === "retry";
-		},
-		generate: async (input) => {
-			const generation = sdk.domainObjects.get(Generation);
-			if (!generation) return null;
-			const { branch } = await generation.methods.generateBranchName(input);
-			return branch;
-		},
-		rename: (input) => vcs.renameCopyBranch(input),
-		hasCopyWork: (input) => vcs.hasCopyWork(input),
-		renamed: async ({ workSessionId, branch }) => {
-			await workSessions?.methods.setBranch({ id: workSessionId, branch });
-		},
-		progress: {
-			load: () => readArmed(store.snapshot().armed),
-			save: (armed) => store.set({ armed }),
-		},
-		log: (message) => sdk.logger.warn(message),
-	});
-	sdk.onDispose(() => namer.dispose());
+		const namer = createBranchNamer({
+			target,
+			isBusy: (chatId) => {
+				const status = chats?.getState().chats[chatId]?.activity.status;
+				return status === "busy" || status === "retry";
+			},
+			generate: async (input) => {
+				const generation = ctx.domainObjects.get(Generation);
+				if (!generation) return null;
+				const { branch } = await generation.methods.generateBranchName(input);
+				return branch;
+			},
+			rename: (input) => vcs.renameCopyBranch(input),
+			hasCopyWork: (input) => vcs.hasCopyWork(input),
+			renamed: async ({ workSessionId, branch }) => {
+				await workSessions?.methods.setBranch({ id: workSessionId, branch });
+			},
+			progress: {
+				load: () => readArmed(store.snapshot().armed),
+				save: (armed) => store.set({ armed }),
+			},
+			log: (message) => ctx.logger.warn(message),
+		});
 
-	let stopWorkSessions = () => {};
-	let stopChats = () => {};
-	sdk.onDispose(() => {
-		stopWorkSessions();
-		stopChats();
-	});
-	sdk.domainObjects.track(WorkSessions, {
-		added(handle) {
-			workSessions = handle;
-			const stops = [
-				handle.on("updated", ({ before, after }) => {
-					const first = after.chatIds[0];
-					if (before.chatIds.length === 0 && first && after.copyCreated) {
-						namer.arm(first, { baseRef: after.baseRef });
-					}
-				}),
-				handle.on("deleted", ({ workSession }) => workSession.chatIds.forEach(namer.forget)),
-			];
-			stopWorkSessions = () => stops.forEach((stop) => stop());
-		},
-		removed() {
-			stopWorkSessions();
-			workSessions = undefined;
-		},
-	});
-	sdk.domainObjects.track(Chats, {
-		added(handle) {
-			chats = handle;
-			const stops = [
-				handle.on("user-message", ({ chatId, text, model }) =>
-					namer.prompt({ chatId, text, model }),
-				),
-				handle.on("turn-ended", ({ chatId }) => namer.turnEnded(chatId)),
-			];
-			stopChats = () => stops.forEach((stop) => stop());
-		},
-		removed() {
-			stopChats();
-			chats = undefined;
-		},
+		return {
+			initialState: {},
+			methods: {},
+			start() {
+				let stopWorkSessions = () => {};
+				let stopChats = () => {};
+				ctx.onDispose(() => {
+					stopWorkSessions();
+					stopChats();
+					namer.dispose();
+				});
+				ctx.domainObjects.track(WorkSessions, {
+					added(handle) {
+						workSessions = handle;
+						const stops = [
+							handle.on("updated", ({ before, after }) => {
+								const first = after.chatIds[0];
+								if (before.chatIds.length === 0 && first && after.copyCreated) {
+									namer.arm(first, { baseRef: after.baseRef });
+								}
+							}),
+							handle.on("deleted", ({ workSession }) => workSession.chatIds.forEach(namer.forget)),
+						];
+						stopWorkSessions = () => stops.forEach((stop) => stop());
+					},
+					removed() {
+						stopWorkSessions();
+						workSessions = undefined;
+					},
+				});
+				ctx.domainObjects.track(Chats, {
+					added(handle) {
+						chats = handle;
+						const stops = [
+							handle.on("user-message", ({ chatId, text, model }) =>
+								namer.prompt({ chatId, text, model }),
+							),
+							handle.on("turn-ended", ({ chatId }) => namer.turnEnded(chatId)),
+						];
+						stopChats = () => stops.forEach((stop) => stop());
+					},
+					removed() {
+						stopChats();
+						chats = undefined;
+					},
+				});
+			},
+		};
 	});
 }

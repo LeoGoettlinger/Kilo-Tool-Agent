@@ -86,8 +86,8 @@ export class FakeCore {
 		manifest: coreManifest,
 		definitions: CORE_DEFINITIONS,
 		entry: {
-			activate: (sdk) => {
-				this.#provider = sdk.domainObjects.provide(Chats, {
+			register: (sdk) => {
+				this.#provider = sdk.domainObjects.provide(Chats, () => ({
 					initialState: this.#state(),
 					methods: {
 						create: (input) => {
@@ -138,8 +138,8 @@ export class FakeCore {
 						rejectQuestion: unused,
 						declineSignInTools: unused,
 					},
-				});
-				sdk.domainObjects.provide(KiloServer, {
+				}));
+				sdk.domainObjects.provide(KiloServer, () => ({
 					initialState: { status: "ready" },
 					methods: {
 						connect: unused,
@@ -150,7 +150,7 @@ export class FakeCore {
 							if (this.failDispose) throw new KernelError("UNAVAILABLE", "server gone");
 						},
 					},
-				});
+				}));
 			},
 		},
 	};
@@ -167,6 +167,10 @@ export class FakeCore {
 		this.#provider?.setState(this.#state());
 		if (before) this.#provider?.emit("updated", { before, after: next });
 		else this.#provider?.emit("created", { chat: next });
+	}
+	/** Announces one of kilo.core's chat events, e.g. `user-message` or `turn-started`. */
+	emit(...args: Parameters<DomainObjectProvider<typeof Chats>["emit"]>) {
+		this.#provider?.emit(...args);
 	}
 	remove(id: string) {
 		const gone = this.chats.find((candidate) => candidate.id === id)!;
@@ -247,7 +251,7 @@ export class FakeVcs {
 	readonly registration = testPlugin("kilo.git", {
 		manifest: { contributes: { extensions: { "kilo.work-sessions/vcs": [{ id: "git" }] } } },
 		entry: {
-			activate: (sdk) => {
+			register: (sdk) => {
 				sdk.extensions.implement(Vcs, "git", this.implementation);
 			},
 		},
@@ -260,8 +264,8 @@ export function fakeShell(notices: Map<string, NotificationContent>): PluginRegi
 		manifest: shellManifest,
 		definitions: SHELL_DEFINITIONS,
 		entry: {
-			activate: (sdk) => {
-				sdk.domainObjects.provide(Notifications, {
+			register: (sdk) => {
+				sdk.domainObjects.provide(Notifications, () => ({
 					initialState: { notices: {} },
 					methods: {
 						toast: unused,
@@ -274,7 +278,7 @@ export function fakeShell(notices: Map<string, NotificationContent>): PluginRegi
 							notices.delete(id);
 						},
 					},
-				});
+				}));
 			},
 		},
 	};
@@ -310,6 +314,7 @@ export interface BootOptions {
 	readonly options?: Partial<WorkSessionsMainOptions>;
 	readonly logger?: KernelLogger;
 	readonly host?: Partial<MainKernelHost>;
+	readonly environmentReady?: Promise<unknown>;
 	readonly createId?: () => string;
 	readonly createPaneId?: () => string;
 	readonly now?: () => number;
@@ -329,6 +334,8 @@ export async function bootWorkSessions(options: BootOptions = {}) {
 			now: options.now ?? (() => ++clock),
 		}),
 		panes: () => ({ createId: options.createPaneId ?? (() => `pane_${++paneId}`) }),
+		// The work sessions' own clock, so the inactivity rule (on by default) never finds them old.
+		sessionCleanup: () => ({ now: options.now ?? (() => clock) }),
 		...options.options,
 	});
 	const kernel: MainKernel = createMainKernel({
@@ -342,7 +349,9 @@ export async function bootWorkSessions(options: BootOptions = {}) {
 		hostServices: () => ({ storage }),
 		...(options.logger ? { logger: options.logger } : {}),
 	});
-	await kernel.start();
+	await kernel.start(
+		options.environmentReady ? { environmentReady: options.environmentReady } : undefined,
+	);
 	const get = kernel.kernelSdk.domainObjects;
 	const workSessions = get.get(WorkSessions)!;
 	const panes = get.get(Panes)!;

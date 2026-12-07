@@ -3,28 +3,11 @@ version: 2
 # Every Dependabot PR is reviewed and merged by hand: the main ruleset requires a
 # code-owner approval, which a bot cannot give.
 
-# @anaconda/playwright-utils lives on GitHub Packages (.npmrc scopes @anaconda
-# there). Dependabot reads secrets from its own store, not Actions secrets, so
-# ANACONDA_PACKAGES_TOKEN must also exist under Settings > Secrets > Dependabot.
-# CI runs on Dependabot PRs read that same store.
-#
-# `scope` is required: without it Dependabot infers the default registry from
-# the @anaconda tarball URLs in pnpm-lock.yaml and resolves every package from
-# GitHub Packages, which serves stale metadata for public packages.
-registries:
-  github-packages:
-    type: npm-registry
-    url: https://npm.pkg.github.com
-    scope: "@anaconda"
-    token: ${{secrets.ANACONDA_PACKAGES_TOKEN}}
-
 updates:
   # One scan covers the whole pnpm workspace, including catalog entries in
   # pnpm-workspace.yaml.
   - package-ecosystem: "npm"
     directory: "/"
-    registries:
-      - github-packages
     schedule:
       interval: "daily"
     cooldown:
@@ -77,6 +60,12 @@ updates:
       oxfmt:
         patterns:
           - "oxfmt"
+      # oxlint/plugins-dev and @oxlint/plugins must stay in lockstep so their
+      # Rule types match under exactOptionalPropertyTypes.
+      oxlint:
+        patterns:
+          - "oxlint"
+          - "@oxlint/*"
       lexical:
         patterns:
           - "lexical"

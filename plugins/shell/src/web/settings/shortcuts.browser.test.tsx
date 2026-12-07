@@ -113,6 +113,51 @@ describe("shortcuts settings", () => {
 		await expect.element(page.getByTestId("shortcut-row-acme.panel/jump")).not.toBeInTheDocument();
 	});
 
+	it("lets a locally handled shortcut switch among the keys its owner supports", async () => {
+		const composer = contributor(
+			"acme.compose",
+			{
+				"kernel/command": [
+					{
+						id: "send",
+						title: "Send",
+						keybinding: "Enter",
+						keybindingChoices: ["Enter", "Mod+Enter"],
+						handledLocally: true,
+						palette: false,
+					},
+					{
+						id: "new-line",
+						title: "New line",
+						keybinding: "Shift+Enter",
+						keybindingChoices: ["Shift+Enter", "Enter"],
+						keybindingFollows: "acme.compose/send",
+						handledLocally: true,
+						palette: false,
+					},
+				],
+			},
+			(sdk) => {
+				sdk.extensions.implement(KernelCommand, "send", () => {});
+				sdk.extensions.implement(KernelCommand, "new-line", () => {});
+			},
+		);
+		const { main } = await openShortcuts([composer]);
+		const send = page.getByTestId("shortcut-choice-acme.compose/send");
+		const newLine = page.getByTestId("shortcut-fixed-acme.compose/new-line");
+		const enter = send.element().textContent!;
+
+		await send.click();
+		await page.getByRole("menuitemradio").nth(1).click();
+		await expect.poll(() => overridesOf(main)["acme.compose/send"]).toMatch(/^(Meta|Ctrl)\+Enter$/);
+		await expect.element(newLine).toHaveTextContent(enter);
+
+		await send.click();
+		await page.getByRole("menuitemradio").nth(0).click();
+		await expect.poll(() => overridesOf(main)).toEqual({});
+		await expect.element(newLine).not.toHaveTextContent(enter);
+	});
+
 	it("explains which command kept a shortcut two commands want", async () => {
 		const first = contributor(
 			"acme.one",

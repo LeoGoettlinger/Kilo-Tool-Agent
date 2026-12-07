@@ -1,3 +1,29 @@
+import {
+	resolvePathInFolders,
+	type WorkSessionFolder,
+} from "@kilo-desktop/plugin-work-sessions/contracts";
+
+/** The mention source's key, as `kilo.chat/composer`'s `insertMention` takes it. */
+export const FILE_MENTION_SOURCE = "kilo.files/files";
+
+/**
+ * The id `@` mentions give a file or folder (a folder's ends in `/`): relative
+ * to the folder in a single-folder work session, as the mention menu offers
+ * it, else its absolute path with `/` separators.
+ */
+export function fileMentionId(
+	absolutePath: string,
+	folders: readonly WorkSessionFolder[],
+	directory = false,
+): string {
+	const resolved = resolvePathInFolders(folders, absolutePath);
+	const id =
+		folders.length === 1 && resolved?.relativePath
+			? resolved.relativePath
+			: absolutePath.replaceAll("\\", "/");
+	return directory ? `${id.replace(/\/+$/u, "")}/` : id;
+}
+
 export type FileMentionItem = {
 	readonly id: string;
 	readonly type: "file";

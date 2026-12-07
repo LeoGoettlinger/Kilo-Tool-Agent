@@ -1,0 +1,54 @@
+{
+	"manifestVersion": 1,
+	"id": "kilo.nvidia",
+	"displayName": "NVIDIA Models",
+	"version": "1.0.0",
+	"description": "NVIDIA's recommended GGUF models in the Local Model Server catalog, run with NVIDIA's local inference recipes.",
+	"main": "./src/main/index.ts",
+	"when": {
+		"all": ["kernel/flag:nvidia-models"]
+	},
+	"requires": {
+		"kilo.local-inference/model-catalog": "optional",
+		"kilo.local-inference/launch-recipe": "optional",
+		"kilo.local-inference/model-server": "optional"
+	},
+	"contextKeys": [
+		{
+			"id": "supported",
+			"scope": "global",
+			"description": "True when this machine can run NVIDIA's native llama.cpp recipes (an NVIDIA RTX GPU on Windows or Linux, or KILO_NVIDIA_MODELS_HARDWARE)."
+		}
+	],
+	"contributes": {
+		"extensions": {
+			"kilo.local-inference/model-catalog": [
+				{
+					"id": "nvidia-models",
+					"title": "NVIDIA",
+					"icon": "nvidia",
+					"priority": -10,
+					"when": {
+						"all": ["kernel/flag:nvidia-models", "kilo.nvidia/supported"]
+					}
+				}
+			],
+			"kilo.local-inference/launch-recipe": [
+				{
+					"id": "nvidia-recipes",
+					"title": "NVIDIA",
+					"when": {
+						"all": ["kernel/flag:nvidia-models"]
+					}
+				}
+			],
+			"kernel/flag": [
+				{
+					"id": "nvidia-models",
+					"description": "Shows NVIDIA's models in the Local Model Server catalog and runs them with NVIDIA's recipes.",
+					"default": false
+				}
+			]
+		}
+	}
+}

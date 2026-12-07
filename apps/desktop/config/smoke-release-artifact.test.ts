@@ -1,3 +1,4 @@
+import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -9,6 +10,7 @@ import {
 	findReleaseUpdateArtifact,
 	seedDataCollectionOptOut,
 	smokeReleaseArtifact,
+	spawnReleaseCandidate,
 	windowsAuthenticodeCheck,
 	windowsProcessTreeKill,
 } from "./smoke-release-artifact.js";
@@ -26,6 +28,24 @@ async function temporaryMakeDirectory(): Promise<string> {
 	temporaryDirectories.push(directory);
 	return directory;
 }
+
+it("launches the candidate without the runner's OIDC request credentials", async () => {
+	const script = `
+		const assert = require("node:assert/strict");
+		const names = Object.keys(process.env).map((key) => key.toUpperCase());
+		assert.ok(!names.includes("ACTIONS_ID_TOKEN_REQUEST_URL"));
+		assert.ok(!names.includes("ACTIONS_ID_TOKEN_REQUEST_TOKEN"));
+		assert.ok(!names.includes("GITHUB_PATH"));
+		assert.equal(process.env.KILO_RELEASE_SMOKE_READY_FILE, "fixture-ready");
+	`;
+	const child = spawnReleaseCandidate(process.execPath, ["-e", script], "fixture-ready", {
+		...process.env,
+		ACTIONS_ID_TOKEN_REQUEST_URL: "https://oidc.example.invalid",
+		actions_id_token_request_token: "synthetic-oidc-value",
+		GITHUB_PATH: "fixture-runner-path-file",
+	});
+	await expect(once(child, "exit")).resolves.toEqual([0, null]);
+});
 
 describe("release update artifact selection", () => {
 	it("selects the macOS ZIP consumed by Squirrel.Mac", async () => {

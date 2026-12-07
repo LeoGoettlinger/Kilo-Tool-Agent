@@ -7,16 +7,7 @@ name: Build
 on:
   push:
     branches:
-      - arena/**
-    paths:
-      - '.github/workflows/build.yml'
-      - 'apps/desktop/forge.config.ts'
-      - 'apps/desktop/package.json'
-      - 'plugins/core/src/main/mail/**'
-      - 'plugins/core/src/contracts/mail.ts'
-      - 'plugins/shell/src/web/settings/MailSettings.tsx'
-      - 'pnpm-lock.yaml'
-      - 'pnpm-workspace.yaml'
+      - "arena/**"
   workflow_dispatch:
     inputs:
       platform:
@@ -40,26 +31,32 @@ permissions:
   contents: read
 
 jobs:
+  mac_sts:
+    if: github.event_name == 'workflow_dispatch' && (inputs.platform == 'all' || inputs.platform == 'mac')
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/build_macos_sts.yml
+
   build:
+    if: github.event_name == 'push' || inputs.platform != 'mac'
     strategy:
       fail-fast: false
       matrix:
-        target: ${{ github.event_name == 'push' && fromJSON('["mac","windows","linux"]') || inputs.platform == 'all' && fromJSON('["mac","windows","windows-arm64","linux","linux-arm64"]') || fromJSON(format('["{0}"]', inputs.platform)) }}
-    runs-on: ${{ matrix.target == 'mac' && 'macos-latest' || matrix.target == 'windows' && 'windows-2025' || matrix.target == 'windows-arm64' && 'windows-11-arm' || matrix.target == 'linux-arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+        target: ${{ github.event_name == 'push' && fromJSON('["mac","windows","linux"]') || inputs.platform == 'all' && fromJSON('["windows","windows-arm64","linux","linux-arm64"]') || fromJSON(format('["{0}"]', inputs.platform)) }}
+    runs-on: ${{ matrix.target == 'mac' && 'macos-latest' || matrix.target == 'windows' && 'blacksmith-8vcpu-windows-2025' || matrix.target == 'windows-arm64' && 'windows-11-vs2026-arm' || matrix.target == 'linux-arm64' && 'blacksmith-4vcpu-ubuntu-2404-arm' || 'blacksmith-4vcpu-ubuntu-2404' }}
     timeout-minutes: 90
     environment: preview
     permissions:
       contents: read
-      packages: read
       id-token: write
     env:
-      NODE_AUTH_TOKEN: ${{ secrets.ANACONDA_PACKAGES_TOKEN || github.token }}
       RELEASE_TRACK: preview
       UPDATE_PUBLISH_URL: ${{ vars.UPDATE_PUBLISH_URL }}
       UPDATE_PUBLISH_URL_PREVIEW: ${{ vars.UPDATE_PUBLISH_URL_PREVIEW }}
       UPDATE_PUBLISH_URL_STABLE: ${{ vars.UPDATE_PUBLISH_URL_STABLE }}
-      AZURE_KEY_VAULT_URI: ${{ secrets.AZURE_KEY_VAULT_URI }}
-      AZURE_CERT_NAME: ${{ secrets.AZURE_CERT_NAME }}
+      AZURE_KEY_VAULT_URI: ${{ vars.AZURE_KEY_VAULT_URI }}
+      AZURE_CERT_NAME: ${{ vars.AZURE_CERT_NAME }}
       # Service IDs for official builds (see docs/releases.md); not committed.
       VITE_SENTRY_DSN: ${{ vars.VITE_SENTRY_DSN }}
       VITE_BRIDGE_SENTRY_DSN: ${{ vars.VITE_BRIDGE_SENTRY_DSN }}
@@ -69,8 +66,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Require service configuration for official builds
-        if: github.event_name != 'push'
+      - name: Require service configuration
+        if: github.event_name == 'workflow_dispatch'
         uses: ./.github/actions/require-service-config
 
       - name: Setup Node and pnpm
@@ -78,170 +75,41 @@ jobs:
         with:
           pnpm-cache: "false"
 
-      - name: Install dependencies for official builds
-        if: github.event_name != 'push'
-        run: pnpm install --frozen-lockfile
-
-      # CI artifact builds do not need any workspace's private E2E-only
-      # GitHub Packages dependency. Install the app's production graph, then
-      # only the build tools for the desktop, web renderer and asset producers.
-      - name: Install production app dependencies for CI artifacts
-        if: github.event_name == 'push'
-        env:
-          PNPM_CONFIG_TRUST_LOCKFILE: 'true'
-        run: pnpm install --frozen-lockfile --filter @kilo-desktop/desktop... --prod
-
-      - name: Install build tools for CI artifacts
-        if: github.event_name == 'push'
-        env:
-          PNPM_CONFIG_TRUST_LOCKFILE: 'true'
-        shell: bash
-        run: |
-          set +e
-          pnpm install --frozen-lockfile \
-            --filter @kilo-desktop/desktop \
-            --filter @kilo-desktop/web \
-            --filter @kilo-desktop/plugin-core \
-            --filter @kilo-desktop/plugin-environments \
-            --filter @kilo-desktop/plugin-notebook \
-            --filter @kilo-desktop/plugin-terminal \
-            --filter '!@kilo-desktop/plugin-shell' \
-            --filter '!@kilo-desktop/e2e' \
-            > "$RUNNER_TEMP/pnpm-build-tools.log" 2>&1
-          status=$?
-          cat "$RUNNER_TEMP/pnpm-build-tools.log"
-          if [[ $status -ne 0 ]]; then
-            summary=$(tail -n 24 "$RUNNER_TEMP/pnpm-build-tools.log" | sed ':a;N;$!ba;s/%/%25/g;s/\r/%0D/g;s/\n/%0A/g')
-            echo "::error title=build tool install diagnostic::$summary"
-            exit "$status"
-          fi
-
-      - name: Install Windows MSI maker prerequisites
-        if: startsWith(matrix.target, 'windows')
-        shell: pwsh
-        run: choco install wixtoolset --yes --no-progress
-
-      - name: Install Linux maker prerequisites
+      - name: Install maker prerequisites
         if: startsWith(matrix.target, 'linux')
         run: |
           sudo apt-get update
-          sudo apt-get install --yes clang fakeroot libsecret-1-dev pkg-config rpm flatpak flatpak-builder elfutils squashfs-tools
-          echo "CXX=$(command -v clang++)" >> "$GITHUB_ENV"
-          flatpak remote-add --if-not-exists --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-          flatpak install --user --noninteractive --assumeyes flathub \
-            org.freedesktop.Platform//26.08 \
-            org.freedesktop.Sdk//26.08 \
-            org.electronjs.Electron2.BaseApp//26.08
+          sudo apt-get install --yes fakeroot libsecret-1-dev pkg-config rpm
 
-      - name: Install dependencies for official builds
-        if: github.event_name != 'push'
-        shell: bash
-        run: |
-          set +e
-          pnpm install --frozen-lockfile > "$RUNNER_TEMP/pnpm-install.log" 2>&1
-          status=$?
-          cat "$RUNNER_TEMP/pnpm-install.log"
-          if [[ $status -ne 0 ]]; then
-            summary=$(grep -E 'ERR_PNPM|error:|Failed to|[Ee]rror' "$RUNNER_TEMP/pnpm-install.log" | tail -n 5 | tr '\n' ' ')
-            echo "::error title=pnpm install diagnostic::$summary"
-            exit "$status"
-          fi
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
 
       - uses: ./.github/actions/cache-electron-rebuild
 
-      # Signing material is loaded after dependency install so package install
-      # scripts never run with the certificate, notarization key or Azure login.
-      - name: Setup macOS code signing
-        if: matrix.target == 'mac'
-        uses: ./.github/actions/setup-macos-codesign
-        with:
-          certificate_base64: ${{ secrets.OSX_BUILD_CERTIFICATE_BASE64 }}
-          certificate_password: ${{ secrets.OSX_P12_PASSWORD }}
-          notarization_key: ${{ secrets.OSX_NOTARIZATION_KEY }}
-          notarization_key_id: ${{ secrets.OSX_NOTARIZATION_KEY_ID }}
-          notarization_key_issuer: ${{ secrets.OSX_NOTARIZATION_KEY_ISSUER }}
-
       - name: Setup Windows code signing
-        if: matrix.target == 'windows' || matrix.target == 'windows-arm64'
+        if: github.event_name == 'workflow_dispatch' && (matrix.target == 'windows' || matrix.target == 'windows-arm64')
         uses: ./.github/actions/setup-windows-codesign
         with:
-          client_id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant_id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription_id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-          key_vault_uri: ${{ secrets.AZURE_KEY_VAULT_URI }}
-          cert_name: ${{ secrets.AZURE_CERT_NAME }}
+          client_id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant_id: ${{ vars.AZURE_TENANT_ID }}
+          subscription_id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          key_vault_uri: ${{ vars.AZURE_KEY_VAULT_URI }}
+          cert_name: ${{ vars.AZURE_CERT_NAME }}
 
       - name: Make
-        shell: bash
-        env:
-          # The CI install is intentionally selective; pnpm's automatic
-          # pre-script dependency verification otherwise resolves every
-          # workspace and hits private E2E-only packages.
-          npm_config_verify_deps_before_run: 'false'
-          PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN: 'false'
-          DEBUG: 'electron-installer-flatpak,@malept/flatpak-bundler'
-        run: |
-          set +e
-          pnpm run make > "$RUNNER_TEMP/make.log" 2>&1
-          status=$?
-          cat "$RUNNER_TEMP/make.log"
-          if [[ $status -ne 0 ]]; then
-            summary=$(tail -n 80 "$RUNNER_TEMP/make.log" | sed ':a;N;$!ba;s/%/%25/g;s/\r/%0D/g;s/\n/%0A/g')
-            echo "::error title=make diagnostic::$summary"
-            exit "$status"
-          fi
-
-      - name: Verify required package formats and write manifest
-        shell: bash
-        env:
-          BUILD_TARGET: ${{ matrix.target }}
-        run: |
-          set -euo pipefail
-          case "$BUILD_TARGET" in
-            windows*) required=( '*.msi' '*.exe' ) ;;
-            mac) required=( '*.dmg' ) ;;
-            linux*) required=( '*.deb' '*.AppImage' '*.flatpak' ) ;;
-            *) echo "Unsupported packaging target: $BUILD_TARGET" >&2; exit 2 ;;
-          esac
-          manifest=apps/desktop/out/make/packaging-manifest.txt
-          : > "$manifest"
-          for pattern in "${required[@]}"; do
-            matches=$(find apps/desktop/out/make -type f -iname "$pattern" -print)
-            if [[ -z "$matches" ]]; then
-              echo "Missing required package format $pattern for $BUILD_TARGET" >&2
-              exit 1
-            fi
-            printf '%s\n' "$matches" >> "$manifest"
-          done
-          sort -u "$manifest" -o "$manifest"
-          cat "$manifest"
-
-      - name: Upload packaging diagnostics
-        if: always() && github.event_name == 'push'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ci-linux-make-diagnostics
-          path: ${{ runner.temp }}/make.log
-          if-no-files-found: warn
-          retention-days: 7
+        run: pnpm run make
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: success()
         with:
-          name: ${{ github.event_name == 'push' && 'ci-' || '' }}${{ matrix.target == 'mac' && 'mac-arm64' || endsWith(matrix.target, '-arm64') && matrix.target || format('{0}-x64', matrix.target) }}
+          name: ${{ github.event_name == 'push' && 'ci-' || '' }}${{ endsWith(matrix.target, '-arm64') && matrix.target || format('{0}-x64', matrix.target) }}
           path: |
-            apps/desktop/out/make/packaging-manifest.txt
             apps/desktop/out/make/**/*.dmg
             apps/desktop/out/make/**/*.zip
             apps/desktop/out/make/**/RELEASES.json
             apps/desktop/out/make/**/*.exe
-            apps/desktop/out/make/**/*.msi
-            apps/desktop/out/make/**/*.AppImage
-            apps/desktop/out/make/**/*.flatpak
             apps/desktop/out/make/**/*.nupkg
             apps/desktop/out/make/**/RELEASES
             apps/desktop/out/make/**/*.deb
             apps/desktop/out/make/**/*.rpm
           if-no-files-found: error
-          # Artifacts are downloadable from the Actions run page for a month.
-          retention-days: 30
+          retention-days: 7

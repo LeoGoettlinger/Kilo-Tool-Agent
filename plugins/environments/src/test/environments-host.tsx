@@ -2,8 +2,9 @@
 // memory, with `kilo.environments/conda` answered by the test's handlers
 // (main's real entry needs the bridge), and stand-ins under their real
 // manifests and definitions for kilo.shell (its points and navigation) and,
-// when `identity` is given, kilo.core (its account and `signedIn` key); the
-// kernel's flags (`flags`) and a telemetry sink with consent.
+// when `identity` is given, kilo.core (its account and `signedIn` key), and
+// when `anaconda` is given, kilo.anaconda (its account); the kernel's flags
+// (`flags`) and a telemetry sink with consent.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -19,7 +20,14 @@ import {
 	type PluginRegistration,
 } from "@kilo-desktop/kernel";
 import { createTestHost, createTestKernelPair, testPlugin } from "@kilo-desktop/kernel/testing";
-import { KernelProvider } from "@kilo-desktop/kernel/web";
+import { KernelProvider, useKernel } from "@kilo-desktop/kernel/web";
+import anacondaManifest from "@kilo-desktop/plugin-anaconda/plugin.json";
+import {
+	ANACONDA_DEFINITIONS,
+	AnacondaAccount,
+	type AnacondaAccountResult,
+	type AnacondaAccountState,
+} from "@kilo-desktop/plugin-anaconda/contracts";
 import coreManifest from "@kilo-desktop/plugin-core/plugin.json";
 import {
 	CORE_DEFINITIONS,
@@ -29,6 +37,7 @@ import {
 import shellManifest from "@kilo-desktop/plugin-shell/plugin.json";
 import { Navigation, SHELL_DEFINITIONS } from "@kilo-desktop/plugin-shell/contracts";
 import { SidebarProvider } from "@kilo-desktop/ui/components/sidebar";
+import { Toaster } from "@kilo-desktop/ui/components/sonner";
 import { TooltipProvider } from "@kilo-desktop/ui/components/tooltip";
 
 import manifest from "../../plugin.json";
@@ -73,10 +82,12 @@ export const SIGNED_IN: AccountState = {
 	signedIn: true,
 	profile: null,
 	profileError: null,
+	signInExpired: false,
 	deviceSignIn: { status: "idle" },
 	organizationError: null,
 	refreshing: false,
 	switchingOrganization: false,
+	signOutError: null,
 };
 
 export const SIGNED_OUT: AccountState = { ...SIGNED_IN, signedIn: false };
@@ -93,6 +104,10 @@ export interface EnvironmentsHostOptions {
 	readonly status?: CondaStatus;
 	/** kilo.core's account; without it there is no kilo.core. */
 	readonly identity?: AccountState;
+	/** kilo.anaconda's account sign-in; without it there is no kilo.anaconda. */
+	readonly anaconda?: {
+		readonly signIn: () => AnacondaAccountResult | Promise<AnacondaAccountResult>;
+	};
 	/** Flag overrides (`environments-feature` is off unless set). */
 	readonly flags?: Readonly<Record<string, boolean | string | number>>;
 	/** The window's route search (`{ env }`, or an install link's `{ packageAction, package, … }`). */
@@ -134,8 +149,8 @@ export async function bootEnvironmentsHost(options: EnvironmentsHostOptions = {}
 		handlers[method] ?? handlers[ORIGIN_KEYS[method] ?? ""];
 
 	const environmentsMain = definePlugin({
-		activate(sdk) {
-			conda = sdk.domainObjects.provide(Conda, {
+		register(sdk) {
+			conda = sdk.domainObjects.provide(Conda, () => ({
 				initialState: { status: options.status ?? "ready" },
 				methods: Object.fromEntries(
 					Object.keys(Conda.methods).map((method) => [
@@ -152,17 +167,18 @@ export async function bootEnvironmentsHost(options: EnvironmentsHostOptions = {}
 						},
 					]),
 				) as never,
-			});
+			}));
 		},
 	});
 
 	const coreMain = definePlugin({
-		activate(sdk) {
+		register(sdk) {
 			if (!options.identity) return;
+			const initialIdentity = options.identity;
 			const unused = () => undefined;
-			sdk.context.set("signedIn", options.identity.signedIn === true);
-			sdk.domainObjects.provide(KiloAccount, {
-				initialState: options.identity,
+			sdk.context.set("signedIn", initialIdentity.signedIn === true);
+			sdk.domainObjects.provide(KiloAccount, () => ({
+				initialState: initialIdentity,
 				methods: {
 					signIn: () => ({ signedIn: false }),
 					cancelSignIn: unused,
@@ -170,13 +186,47 @@ export async function bootEnvironmentsHost(options: EnvironmentsHostOptions = {}
 					refresh: unused,
 					setOrganization: unused,
 				},
-			});
+			}));
+		},
+	});
+
+	const anacondaMain = definePlugin({
+		register(sdk) {
+			const anaconda = options.anaconda;
+			if (!anaconda) return;
+			const done = { ok: true as const };
+			const anonymous: AnacondaAccountState = {
+				session: { status: "anonymous" },
+				signingIn: false,
+			};
+			const account: DomainObjectProvider<typeof AnacondaAccount> = sdk.domainObjects.provide(
+				AnacondaAccount,
+				() => ({
+					initialState: anonymous,
+					methods: {
+						session: () => account.state.session,
+						refresh: () => account.state.session,
+						signIn: async () => {
+							account.update((state) => ({ ...state, signingIn: true }));
+							try {
+								return await anaconda.signIn();
+							} finally {
+								account.update((state) => ({ ...state, signingIn: false }));
+							}
+						},
+						cancelSignIn: () => undefined,
+						signOut: () => done,
+						apiKey: () => null,
+						siteDomain: () => "anaconda.com",
+					},
+				}),
+			);
 		},
 	});
 
 	const shellMain = definePlugin({
-		activate(sdk) {
-			const navigation = sdk.domainObjects.provide(Navigation, {
+		register(sdk) {
+			const navigation = sdk.domainObjects.provide(Navigation, () => ({
 				initialState: {
 					windows: {
 						[MAIN_WINDOW]: { path: "/settings/environments", search: options.search ?? {} },
@@ -194,16 +244,18 @@ export async function bootEnvironmentsHost(options: EnvironmentsHostOptions = {}
 					openSettings: ({ section }) => void settingsOpened.push(section),
 					goHome: () => undefined,
 					openDialog: () => undefined,
+					openTakeover: () => undefined,
+					closeTakeover: () => undefined,
 					reportLocation: () => undefined,
 				},
-			});
+			}));
 		},
 	});
 
 	const telemetrySink = testPlugin("test.telemetry-sink", {
 		manifest: { contributes: { extensions: { "kernel/telemetry-sink": [{ id: "sink" }] } } },
 		entry: {
-			activate: (sdk) => {
+			register: (sdk) => {
 				sdk.extensions.implement(KernelTelemetrySink, "sink", {
 					deliver: async ({ name, data }) => {
 						const event = { event: name, data };
@@ -217,12 +269,17 @@ export async function bootEnvironmentsHost(options: EnvironmentsHostOptions = {}
 
 	const shell: PluginRegistration = { manifest: shellManifest, definitions: SHELL_DEFINITIONS };
 	const core: PluginRegistration = { manifest: coreManifest, definitions: CORE_DEFINITIONS };
+	const anaconda: PluginRegistration = {
+		manifest: anacondaManifest,
+		definitions: ANACONDA_DEFINITIONS,
+	};
 	const plugins = options.plugins ?? [];
 	const { main, renderer } = await createTestKernelPair({
 		host: createTestHost({ flagOverrides: { ...options.flags } }),
 		main: [
 			{ ...shell, entry: shellMain },
 			...(options.identity ? [{ ...core, entry: coreMain }] : []),
+			...(options.anaconda ? [{ ...anaconda, entry: anacondaMain }] : []),
 			telemetrySink,
 			...plugins,
 			{ manifest, definitions: ENVIRONMENTS_DEFINITIONS, entry: environmentsMain },
@@ -230,21 +287,22 @@ export async function bootEnvironmentsHost(options: EnvironmentsHostOptions = {}
 		renderer: [
 			shell,
 			...(options.identity ? [core] : []),
+			...(options.anaconda ? [anaconda] : []),
 			...plugins.map(({ entry: _entry, ...registration }) => registration),
 			{
 				manifest,
 				definitions: ENVIRONMENTS_DEFINITIONS,
 				// Always a window entry: main only takes window calls from plugins that run there.
-				entry: options.webEntry ?? definePlugin({ activate: () => {} }),
+				entry: options.webEntry ?? definePlugin({ register: () => {} }),
 			},
 		],
 		...(options.pathForFile ? { pathForFile: options.pathForFile } : {}),
 		...(options.logger ? { logger: options.logger } : {}),
 	});
-	main.kernelSdk.domainObjects.provide(KernelDataCollection, {
+	main.kernelSdk.domainObjects.provide(KernelDataCollection, () => ({
 		initialState: { choice: true, allowed: true, installationId: "i", environment: "test" },
 		methods: { setChoice: () => {} },
-	});
+	}));
 	await main.flush();
 
 	const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -282,6 +340,20 @@ export async function bootEnvironmentsHost(options: EnvironmentsHostOptions = {}
 }
 
 export type EnvironmentsHost = Awaited<ReturnType<typeof bootEnvironmentsHost>>;
+
+/**
+ * Sonner's `<Toaster>` rendered with kilo.shell's identity, as the shell's
+ * frame hosts it in the app: a toast's content renders in the shell's sdk
+ * context, so anything it sends through the kernel is attributed to
+ * kilo.shell, not to the plugin that raised the toast.
+ */
+export function ShellHostedToaster() {
+	return (
+		<KernelProvider kernel={useKernel()} as={shellManifest.id}>
+			<Toaster />
+		</KernelProvider>
+	);
+}
 
 /** Boots a host and renders `element` in it. */
 export async function renderWithConda(element: ReactNode, options: EnvironmentsHostOptions = {}) {

@@ -9,7 +9,7 @@ export { MarketplaceSettings } from "./MarketplaceSettings";
 
 /** kilo.marketplace's renderer entry: the Agent Behavior settings section. */
 export const marketplaceWebEntry = definePlugin({
-	activate(sdk) {
+	register(sdk) {
 		sdk.extensions.implement(SettingsSection, MARKETPLACE_SETTINGS_SECTION, {
 			component: MarketplaceSettings,
 			icon: StoreIcon,

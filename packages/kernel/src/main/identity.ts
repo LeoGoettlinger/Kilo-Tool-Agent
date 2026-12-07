@@ -68,10 +68,10 @@ export function provideIdentity(core: Kernel): IdentityProvider {
 		};
 	};
 
-	const provider: IdentityProvider = core.kernelSdk.domainObjects.provide(KernelIdentity, {
+	const provider: IdentityProvider = core.kernelSdk.domainObjects.provide(KernelIdentity, () => ({
 		initialState: { primary: null, linked: [] },
 		methods: {},
-	});
+	}));
 
 	const publish = () => {
 		const next = snapshot();

@@ -23,8 +23,11 @@ import {
 	pullRequestSnapshotSchema,
 } from "./models";
 
+import { WorktreeCleanup } from "./worktree-cleanup";
+
 export * from "./models";
 export * from "./changes";
+export * from "./worktree-cleanup";
 export { githubRepositoryUrl } from "./github-remote";
 
 /**
@@ -253,7 +256,8 @@ export type PullRequestsState = z.output<typeof pullRequestsStateSchema>;
  * workspace's primary folder), looked up in the background with the GitHub
  * CLI: every directory every 2 minutes, the ones windows show every 15
  * seconds, at most 3 lookups at a time; a directory failing 5 times in a row
- * rests for 15 minutes. Lookups pause while no window is visible.
+ * rests for 15 minutes. Once a window has shown, the 2-minute lookups go on
+ * while none is visible.
  */
 export const PullRequests = defineDomainObject({
 	id: "kilo.git/pull-requests",
@@ -282,7 +286,31 @@ export const PullRequests = defineDomainObject({
 	},
 });
 
+/** Automatically names new worktree branches from the session's first prompt. */
+export const BranchNamer = defineDomainObject({
+	id: "kilo.git/branch-namer",
+	home: "main",
+	description: "Automatically names new worktree branches from the session's first prompt.",
+	state: z.object({}),
+});
+
+/** This window's git query cache invalidation and active pull-request directories. */
+export const GitWindowDomain = defineDomainObject({
+	id: "kilo.git/window",
+	home: "renderer",
+	description: "This window's git query cache invalidation and active pull-request directories.",
+	state: z.object({}),
+});
+
 export const GIT_DEFINITIONS: PluginDefinitions = {
-	domainObjects: [Repository, PullRequests, Clone, GithubRepositories],
+	domainObjects: [
+		Repository,
+		PullRequests,
+		Clone,
+		GithubRepositories,
+		BranchNamer,
+		WorktreeCleanup,
+		GitWindowDomain,
+	],
 	objectTypes: [PullRequestObjectType],
 };

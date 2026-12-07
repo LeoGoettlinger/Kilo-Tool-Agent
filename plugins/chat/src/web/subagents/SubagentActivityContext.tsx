@@ -5,12 +5,14 @@ import { Chats } from "@kilo-desktop/plugin-core/contracts";
 import { toast } from "@kilo-desktop/ui/components/sonner";
 import { useStableCallback, useStableValue } from "@kilo-desktop/ui/hooks/use-stable";
 
+import { usePendingInteractions } from "../interactions/PendingInteractionsContext";
 import { useChatConnection } from "../runtime/chat-connection";
 import { directoryClient } from "../runtime/kilo-client";
 import { useOptionalOpenCodeRuntimeExtras } from "../runtime/use-optional-opencode-runtime-extras";
 import {
 	childSessionIdFromTaskPart,
 	isActiveSubagentStatus,
+	type IsVisiblePermission,
 	subagentDisplayStatus,
 	subagentTaskTitle,
 	subagentTypeLabel,
@@ -35,6 +37,7 @@ const NO_ACTIVITIES: readonly SubagentActivity[] = [];
 /** Joins task calls (in delegation order) with their child sessions. */
 function deriveActivities(
 	extras: ReturnType<typeof useOptionalOpenCodeRuntimeExtras>,
+	isVisiblePermission: IsVisiblePermission,
 ): readonly SubagentActivity[] {
 	const state = extras?.state;
 	if (!state?.messageOrder || !state.messagesById || !state.childSessionsById) {
@@ -62,7 +65,7 @@ function deriveActivities(
 		activities.push({
 			childSessionId,
 			...call,
-			status: subagentDisplayStatus(child),
+			status: subagentDisplayStatus(child, undefined, isVisiblePermission),
 			directory: child.session?.directory,
 		});
 	}
@@ -109,9 +112,14 @@ export function SubagentActivityProvider({ children }: { children: ReactNode }) 
 	const extras = useOptionalOpenCodeRuntimeExtras();
 	const { connection } = useChatConnection();
 	const chats = useDomainObject(Chats);
+	// Already filtered for auto-approve: a request it is about to answer would
+	// otherwise flash the row as "Needs input" until the reply lands.
+	const { permissions } = usePendingInteractions();
+	const visiblePermissionIds = new Set(permissions.map((request) => request.id));
+	const isVisiblePermission = (id: string) => visiblePermissionIds.has(id);
 	// Extras change with every streamed token; the activities rarely do. Keeping
 	// them (and the context value) while unchanged spares every message a render.
-	const activities = useStableValue(deriveActivities(extras), sameActivities);
+	const activities = useStableValue(deriveActivities(extras, isVisiblePermission), sameActivities);
 	const activeActivities = activities.filter(isSubagentActive);
 	const activityByToolCallId = new Map(
 		activities.map((activity) => [activity.toolCallId, activity]),

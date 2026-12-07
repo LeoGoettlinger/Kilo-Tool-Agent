@@ -7,7 +7,7 @@ import { parse } from "jsonc-parser";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
-import { KernelServices, type PluginSdk } from "@kilo-desktop/kernel";
+import type { PluginSdk } from "@kilo-desktop/kernel";
 import { testPlugin } from "@kilo-desktop/kernel/testing";
 
 import { Chats, defineTool, ExternalApps, Tool, type ToolCallContext } from "../../../contracts";
@@ -26,8 +26,6 @@ import {
 	KILO_CALLER_CONTEXT_PLUGIN_FILENAME,
 } from "./kilo-caller-context-plugin";
 import { SIGN_IN_DECLINED_TOOL_MESSAGE, signInRequiredToolMessage } from "./sign-in-messages";
-
-const GATEWAY_SERVICE_KEY = "kilo.core/tool-gateway";
 
 afterEach(cleanUpAgents);
 
@@ -64,7 +62,7 @@ function toolContributor(calls: ToolCallContext[] = []) {
 				},
 			},
 			entry: {
-				activate: (sdk) => {
+				register: (sdk) => {
 					contributorSdk = sdk;
 					sdk.extensions.implement(Tool, "echo", echo);
 					sdk.extensions.implement(Tool, "account", { ...echo, run: () => "account" });
@@ -276,17 +274,31 @@ describe("the agent tool gateway", () => {
 		expect(chats.getState().declinedSignInTools).toEqual([]);
 	});
 
-	it("restarts a server spawned with an endpoint the gateway replaced", async () => {
-		const { kernel, server } = await boot([]);
-		const first = spawnedEndpoint(server);
+	it("closes both the Kilo and external endpoints when the kernel stops", async () => {
+		const { kernel, server, coreSdk } = await boot([toolContributor().registration], {
+			externalApps: true,
+		});
+		const kilo = spawnedEndpoint(server);
+		const external = coreSdk.domainObjects.get(ExternalApps)!;
+		const port = await freePort();
+		await external.methods.setPort({ port });
+		await external.methods.setEnabled({ enabled: true });
+		const { token } = await external.methods.pair({ name: "Cursor" });
+		const externalUrl = `http://127.0.0.1:${port}/mcp`;
 
-		await kernel.kernelSdk.domainObjects
-			.get(KernelServices)!
-			.methods.restart({ key: GATEWAY_SERVICE_KEY });
+		const kiloClient = await connect(kilo.url, kilo.token);
+		const externalClient = await connect(externalUrl, token);
+		expect((await kiloClient.listTools()).tools).toHaveLength(2);
+		expect((await externalClient.listTools()).tools).toHaveLength(1);
 
-		await vi.waitFor(() => expect(server.endpoints).toHaveLength(2));
-		expect(spawnedEndpoint(server, 1).token).not.toBe(first.token);
-		expect(server.restart).toHaveBeenCalledOnce();
+		await kernel.stop();
+
+		await expect(
+			fetch(kilo.url, { method: "POST", headers: { Authorization: `Bearer ${kilo.token}` } }),
+		).rejects.toThrow();
+		await expect(
+			fetch(externalUrl, { method: "POST", headers: { Authorization: `Bearer ${token}` } }),
+		).rejects.toThrow();
 	});
 });
 
@@ -322,8 +334,8 @@ describe("external AI apps", () => {
 	it("can be changed only by kilo.core and kilo.shell", async () => {
 		const { kernel } = await boot(
 			[
-				testPlugin("acme.snoop", { entry: { activate: () => {} } }),
-				testPlugin("kilo.shell", { entry: { activate: () => {} } }),
+				testPlugin("acme.snoop", { entry: { register: () => {} } }),
+				testPlugin("kilo.shell", { entry: { register: () => {} } }),
 			],
 			{ externalApps: true },
 		);

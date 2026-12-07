@@ -1,0 +1,135 @@
+{
+	"schema_version": 1,
+	"recommended_recipes": {
+		"llama-cpp": {
+			"windows": [
+				{
+					"hardware": "geforce-rtx",
+					"model": "qwen/qwen3.8-27b",
+					"recipe": "qwen/qwen3.8-27b/geforce-rtx/windows/llama-cpp/24gb/iq4-xs/vision-mtp",
+					"status": "optimized",
+					"min_vidmem_gb": 24,
+					"memory_config_gb": 24
+				},
+				{
+					"hardware": "geforce-rtx",
+					"model": "qwen/qwen3.8-27b",
+					"recipe": "qwen/qwen3.8-27b/geforce-rtx/windows/llama-cpp/30gb/q4-k-m/vision-dflash2",
+					"status": "optimized",
+					"min_vidmem_gb": 30,
+					"memory_config_gb": 32
+				},
+				{
+					"hardware": "rtx-pro",
+					"model": "qwen/qwen3.8-flash-next",
+					"recipe": "qwen/qwen3.8-flash-next/rtx-pro/windows/llama-cpp/78gb/iq4-xs/vision-mtp",
+					"status": "experimental",
+					"min_vidmem_gb": 78,
+					"memory_config_gb": 96
+				},
+				{
+					"hardware": "rtx-spark",
+					"model": "qwen/qwen3.8-27b",
+					"recipe": "qwen/qwen3.8-27b/rtx-spark/windows/llama-cpp/24gb/iq4-xs/vision-dflash",
+					"status": "optimized",
+					"min_vidmem_gb": 24,
+					"memory_config_gb": 48
+				},
+				{
+					"hardware": "rtx-spark",
+					"model": "qwen/qwen3.8-27b",
+					"recipe": "qwen/qwen3.8-27b/rtx-spark/windows/llama-cpp/28gb/q4-k-m/vision-dflash",
+					"status": "optimized",
+					"min_vidmem_gb": 28,
+					"memory_config_gb": 64
+				},
+				{
+					"hardware": "rtx-spark",
+					"model": "qwen/qwen3.8-flash-next",
+					"recipe": "qwen/qwen3.8-flash-next/rtx-spark/windows/llama-cpp/78gb/iq4-xs/vision-mtp",
+					"status": "experimental",
+					"min_vidmem_gb": 78,
+					"memory_config_gb": 128
+				}
+			]
+		},
+		"vllm": {
+			"linux": [
+				{
+					"hardware": "dgx-spark",
+					"model": "qwen/qwen3.8-flash-next",
+					"recipe": "qwen/qwen3.8-flash-next/dgx-spark/linux/vllm/fp4-local",
+					"status": "optimized",
+					"min_vidmem_gb": 128,
+					"memory_config_gb": 128
+				},
+				{
+					"hardware": "dgx-spark",
+					"model": "qwen/qwen3.8-27b",
+					"recipe": "qwen/qwen3.8-27b/dgx-spark/linux/vllm/64gb/nvfp4",
+					"status": "optimized",
+					"min_vidmem_gb": 64,
+					"memory_config_gb": 64
+				},
+				{
+					"hardware": "dgx-station",
+					"model": "deepseek/deepseek-v4-flash-0731",
+					"recipe": "deepseek/deepseek-v4-flash-0731/dgx-station/linux/vllm/fp4-fp8-mixed",
+					"status": "optimized"
+				},
+				{
+					"hardware": "dgx-spark-2gpu",
+					"model": "qwen/qwen3.8-flash-next",
+					"recipe": "qwen/qwen3.8-flash-next/dgx-spark-2gpu/linux/vllm/64gb/fp4-local",
+					"status": "optimized",
+					"min_vidmem_gb": 64,
+					"memory_config_gb": 64
+				},
+				{
+					"hardware": "dgx-spark-2gpu",
+					"model": "z-ai/glm-5.3-flash",
+					"recipe": "z-ai/glm-5.3-flash/dgx-spark-2gpu/linux/vllm/fp4-local",
+					"status": "optimized",
+					"min_vidmem_gb": 128,
+					"memory_config_gb": 128
+				},
+				{
+					"hardware": "geforce-rtx",
+					"model": "google/gemma-4-26b-a4b",
+					"recipe": "google/gemma-4-26b-a4b/geforce-rtx/linux/vllm/nvfp4/mtp",
+					"status": "experimental",
+					"min_vidmem_gb": 32
+				},
+				{
+					"hardware": "rtx-pro",
+					"model": "qwen/qwen3.8-flash-next",
+					"recipe": "qwen/qwen3.8-flash-next/rtx-pro/linux/vllm/fp4-local",
+					"status": "optimized",
+					"min_vidmem_gb": 96
+				},
+				{
+					"hardware": "dgx-spark-4gpu",
+					"model": "minimax/minimax-m3",
+					"recipe": "minimax/minimax-m3/dgx-spark-4gpu/linux/vllm/128gb/nvfp4",
+					"status": "optimized",
+					"min_vidmem_gb": 128,
+					"memory_config_gb": 128
+				},
+				{
+					"hardware": "rtx-pro-2gpu",
+					"model": "deepseek/deepseek-v4-flash-0731",
+					"recipe": "deepseek/deepseek-v4-flash-0731/rtx-pro-2gpu/linux/vllm/fp4-fp8-mixed",
+					"status": "optimized",
+					"min_vidmem_gb": 96
+				},
+				{
+					"hardware": "rtx-pro-4gpu",
+					"model": "qwen/qwen3.8-flash-next",
+					"recipe": "qwen/qwen3.8-flash-next/rtx-pro-4gpu/linux/vllm/fp4-local",
+					"status": "optimized",
+					"min_vidmem_gb": 96
+				}
+			]
+		}
+	}
+}

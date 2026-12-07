@@ -47,14 +47,29 @@ export function* walkSessionTree(root: OpenCodeThreadState): Generator<SessionTr
 	}
 }
 
-const hasOwnPendingInteractions = (state: OpenCodeThreadState) =>
-	Object.keys(state.interactions.permissions.pending).length > 0 ||
-	Object.keys(state.interactions.questions.pending).length > 0;
+/**
+ * Whether a pending permission is one a person will see. Auto-approve answers
+ * some requests moments after they arrive; those must not read as "waiting".
+ */
+export type IsVisiblePermission = (permissionId: string) => boolean;
+
+const everyPermissionVisible: IsVisiblePermission = () => true;
+
+const hasOwnPendingInteractions = (
+	state: OpenCodeThreadState,
+	isVisiblePermission: IsVisiblePermission,
+) =>
+	Object.values(state.interactions.permissions.pending).some((request) =>
+		isVisiblePermission(request.id),
+	) || Object.keys(state.interactions.questions.pending).length > 0;
 
 /** True when the session or any subagent below it is waiting on a permission or question. */
-export function sessionTreeHasPendingInteractions(root: OpenCodeThreadState): boolean {
+export function sessionTreeHasPendingInteractions(
+	root: OpenCodeThreadState,
+	isVisiblePermission: IsVisiblePermission = everyPermissionVisible,
+): boolean {
 	for (const { state } of walkSessionTree(root)) {
-		if (hasOwnPendingInteractions(state)) return true;
+		if (hasOwnPendingInteractions(state, isVisiblePermission)) return true;
 	}
 	return false;
 }
@@ -100,9 +115,10 @@ export type SubagentDisplayStatus = "working" | "waiting" | "done" | "failed" | 
 export function subagentDisplayStatus(
 	child: OpenCodeThreadState | undefined,
 	fallback?: { type: string; reason?: string },
+	isVisiblePermission?: IsVisiblePermission,
 ): SubagentDisplayStatus {
 	// A session parked on a prompt still reports `busy`, so the prompt check goes first.
-	if (child && sessionTreeHasPendingInteractions(child)) return "waiting";
+	if (child && sessionTreeHasPendingInteractions(child, isVisiblePermission)) return "waiting";
 	if (child?.sessionStatus?.type === "busy" || child?.sessionStatus?.type === "retry") {
 		return "working";
 	}

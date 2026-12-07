@@ -10,7 +10,7 @@ import { DiagnosticsSettings } from "./diagnostics/DiagnosticsSettings";
  * category and the flags it declares are manifest-only).
  */
 export const developerWebEntry = definePlugin({
-	activate(sdk) {
+	register(sdk) {
 		sdk.extensions.implement(SettingsSection, "diagnostics", {
 			component: DiagnosticsSettings,
 			icon: ActivityIcon,

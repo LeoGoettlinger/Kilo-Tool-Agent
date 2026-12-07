@@ -39,6 +39,7 @@ import shellManifest from "@kilo-desktop/plugin-shell/plugin.json";
 import { Navigation, SHELL_DEFINITIONS } from "@kilo-desktop/plugin-shell/contracts";
 import workSessionsManifest from "@kilo-desktop/plugin-work-sessions/plugin.json";
 import { WORK_SESSIONS_DEFINITIONS } from "@kilo-desktop/plugin-work-sessions/contracts";
+import { Toaster, toast } from "@kilo-desktop/ui/components/sonner";
 import { TooltipProvider } from "@kilo-desktop/ui/components/tooltip";
 
 import manifest from "../../plugin.json";
@@ -50,7 +51,7 @@ import {
 	type LocalInferenceStatus,
 	type LocalModel,
 	type LocalModelsState,
-	type ModelCatalogState,
+	type ModelCatalogSummary,
 	type ModelDownload,
 	type ModelServerState,
 } from "../contracts/index";
@@ -84,17 +85,21 @@ export const SIGNED_IN: AccountState = {
 	signedIn: true,
 	profile: null,
 	profileError: null,
+	signInExpired: false,
 	deviceSignIn: { status: "idle" },
 	organizationError: null,
 	refreshing: false,
 	switchingOrganization: false,
+	signOutError: null,
 };
 
 export const SIGNED_OUT: AccountState = { ...SIGNED_IN, signedIn: false };
 
 /** The stand-in `model-catalog` contribution: Anaconda's, signed in. */
-export const ANACONDA_CATALOG: NonNullable<ModelCatalogState> = {
+export const ANACONDA_CATALOG: ModelCatalogSummary = {
+	source: "kilo.anaconda/anaconda-models",
 	title: "Anaconda",
+	icon: "anaconda",
 	access: { status: "signed-in", accountKey: "test-user" },
 };
 
@@ -128,9 +133,9 @@ export interface LocalInferenceHostOptions {
 	readonly handlers?: Readonly<Record<string, Handler>>;
 	/** kilo.core's account (signed in by default); null leaves it unprovided. */
 	readonly identity?: AccountState | null;
-	/** Flag overrides; the model catalog is on unless set. */
-	readonly flags?: Readonly<Record<string, boolean | string | number>>;
-	/** The window's route search (`{ catalogModel }` for a deep link). */
+	/** Flag overrides; the model catalog is on unless set (pass `undefined` to clear an override). */
+	readonly flags?: Readonly<Record<string, boolean | string | number | undefined>>;
+	/** The window's route search (e.g. `{ modelAction, model, file, source }` for a deep link). */
 	readonly search?: Record<string, string>;
 	readonly pathForFile?: (file: File) => string | null;
 	/** The domain objects' first state; `catalog` is Anaconda's, signed in, unless set. */
@@ -155,6 +160,7 @@ const MAIN_WINDOW = "main";
  * telemetry, os and clipboard.
  */
 export async function bootLocalInferenceHost(options: LocalInferenceHostOptions = {}) {
+	toast.dismiss();
 	cleanup();
 	const handlers: Record<string, Handler> = { ...options.handlers };
 	const empty = async () => [];
@@ -189,29 +195,29 @@ export async function bootLocalInferenceHost(options: LocalInferenceHostOptions 
 		) as never;
 
 	const localInferenceMain = definePlugin({
-		activate(sdk) {
+		register(sdk) {
 			const initial = options.initialState ?? {};
-			models = sdk.domainObjects.provide(LocalModels, {
+			models = sdk.domainObjects.provide(LocalModels, () => ({
 				initialState: { models: initial.models ?? [] },
 				methods: methodsFor(LocalModels),
-			});
-			server = sdk.domainObjects.provide(ModelServer, {
+			}));
+			server = sdk.domainObjects.provide(ModelServer, () => ({
 				initialState: {
 					status: initial.status ?? { status: "idle" },
 					downloads: initial.downloads ?? [],
-					catalog: initial.catalog === undefined ? ANACONDA_CATALOG : initial.catalog,
+					catalogs: initial.catalogs ?? [ANACONDA_CATALOG],
 				},
 				methods: methodsFor(ModelServer),
-			});
+			}));
 		},
 	});
 
 	const coreMain = definePlugin({
-		activate(sdk) {
+		register(sdk) {
 			if (!accountState) return;
 			const unused = () => undefined;
 			sdk.context.set("signedIn", accountState.signedIn === true);
-			sdk.domainObjects.provide(KiloAccount, {
+			sdk.domainObjects.provide(KiloAccount, () => ({
 				initialState: accountState,
 				methods: {
 					signIn: () => ({ signedIn: false }),
@@ -220,13 +226,13 @@ export async function bootLocalInferenceHost(options: LocalInferenceHostOptions 
 					refresh: unused,
 					setOrganization: unused,
 				},
-			});
+			}));
 		},
 	});
 
 	const shellMain = definePlugin({
-		activate(sdk) {
-			const navigation = sdk.domainObjects.provide(Navigation, {
+		register(sdk) {
+			const navigation = sdk.domainObjects.provide(Navigation, () => ({
 				initialState: {
 					windows: {
 						[MAIN_WINDOW]: { path: "/settings/local-model-server", search: options.search ?? {} },
@@ -242,16 +248,18 @@ export async function bootLocalInferenceHost(options: LocalInferenceHostOptions 
 					openSettings: ({ section }) => void settingsOpened.push(section),
 					goHome: () => undefined,
 					openDialog: () => undefined,
+					openTakeover: () => undefined,
+					closeTakeover: () => undefined,
 					reportLocation: () => undefined,
 				},
-			});
+			}));
 		},
 	});
 
 	const telemetrySink = testPlugin("test.telemetry-sink", {
 		manifest: { contributes: { extensions: { "kernel/telemetry-sink": [{ id: "sink" }] } } },
 		entry: {
-			activate: (sdk) => {
+			register: (sdk) => {
 				sdk.extensions.implement(KernelTelemetrySink, "sink", {
 					deliver: ({ name, data }) => void tracked.push({ event: name, data }),
 				});
@@ -266,8 +274,17 @@ export async function bootLocalInferenceHost(options: LocalInferenceHostOptions 
 		definitions: WORK_SESSIONS_DEFINITIONS,
 	};
 	const chat: PluginRegistration = { manifest: chatManifest, definitions: CHAT_DEFINITIONS };
+	const rawFlags: Record<string, boolean | string | number | undefined> = {
+		[MODEL_CATALOG_FLAG]: true,
+		...options.flags,
+	};
+	const flagOverrides = Object.fromEntries(
+		Object.entries(rawFlags).filter(
+			(entry): entry is [string, boolean | string | number] => entry[1] !== undefined,
+		),
+	);
 	const { main, renderer } = await createTestKernelPair({
-		host: createTestHost({ flagOverrides: { [MODEL_CATALOG_FLAG]: true, ...options.flags } }),
+		host: createTestHost({ flagOverrides }),
 		main: [
 			{ ...core, entry: coreMain },
 			{ ...shell, entry: shellMain },
@@ -287,13 +304,13 @@ export async function bootLocalInferenceHost(options: LocalInferenceHostOptions 
 				manifest,
 				definitions: LOCAL_INFERENCE_DEFINITIONS,
 				// Always a window entry: main only takes window calls from plugins that run there.
-				entry: options.webEntry ?? definePlugin({ activate: () => {} }),
+				entry: options.webEntry ?? definePlugin({ register: () => {} }),
 			},
 		],
 		...(options.pathForFile ? { pathForFile: options.pathForFile } : {}),
 		...(options.logger ? { logger: options.logger } : {}),
 	});
-	main.kernelSdk.domainObjects.provide(KernelOs, {
+	main.kernelSdk.domainObjects.provide(KernelOs, () => ({
 		initialState: {},
 		methods: {
 			openExternal: () => true,
@@ -301,22 +318,25 @@ export async function bootLocalInferenceHost(options: LocalInferenceHostOptions 
 			showLogs: () => ({ revealed: true }),
 			logFilePath: () => "/logs/main.log",
 		},
-	});
-	main.kernelSdk.domainObjects.provide(KernelClipboard, {
+	}));
+	main.kernelSdk.domainObjects.provide(KernelClipboard, () => ({
 		initialState: {},
 		methods: { writeText: (input) => writeText(input) },
-	});
-	main.kernelSdk.domainObjects.provide(KernelDataCollection, {
+	}));
+	main.kernelSdk.domainObjects.provide(KernelDataCollection, () => ({
 		initialState: { choice: true, allowed: true, installationId: "i", environment: "test" },
 		methods: { setChoice: () => {} },
-	});
+	}));
 	await main.flush();
 
 	const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 	const wrap = (element: ReactNode) => (
 		<KernelProvider kernel={renderer} as={manifest.id}>
 			<QueryClientProvider client={queryClient}>
-				<TooltipProvider>{element}</TooltipProvider>
+				<TooltipProvider>
+					<Toaster />
+					{element}
+				</TooltipProvider>
 			</QueryClientProvider>
 		</KernelProvider>
 	);
@@ -352,7 +372,8 @@ export async function bootLocalInferenceHost(options: LocalInferenceHostOptions 
 		/** Main's registry changed (origin's `models-changed`). */
 		setModels: (next: LocalModel[]) => update({ models: next }),
 		/** The `model-catalog` contribution's access changed. */
-		setCatalog: (catalog: ModelCatalogState) => update({ catalog }),
+		setCatalog: (catalog: ModelCatalogSummary | null) =>
+			update({ catalogs: catalog ? [catalog] : [] }),
 		/** A catalog download progressed (origin's `catalog-download-changed`). */
 		emitDownload: (download: ModelDownload) =>
 			update({

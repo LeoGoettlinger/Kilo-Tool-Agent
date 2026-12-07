@@ -5,18 +5,38 @@ import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import { SoloAwareExpandableRow } from "./tool-ui-activity-row";
 import {
+	getBackgroundProcessLabel,
 	getCommandSummary,
 	getToolBashMetadataOutput,
 	isCancelledToolStatus,
+	isTerminalToolError,
 	normalizeBashOutput,
 	parseBashResult,
 	ToolOutputBlock,
 } from "./tool-ui-shared";
-import type { ToolCallComponent } from "./tool-call";
+import type { ToolCallComponent, ToolCallView } from "./tool-call";
 
-export const BashTerminal: ToolCallComponent = ({ args, result, status, toolCallId }) => {
+function TerminalCommandRow({
+	args,
+	result,
+	status,
+	toolCallId,
+	isError: toolIsError,
+	liveVerb,
+	doneVerb,
+	object,
+}: {
+	args: Record<string, unknown> | undefined;
+	result: unknown;
+	status: ToolCallView["status"];
+	toolCallId: string;
+	isError?: boolean | undefined;
+	liveVerb: string;
+	doneVerb: string;
+	object?: string | undefined;
+}) {
 	const command = typeof args?.command === "string" ? args.command : "";
-	const isRunning = status?.type === "running";
+	const isInFlight = status?.type === "running" || status?.type === "requires-action";
 	const isCancelled = isCancelledToolStatus(status);
 	const liveOutput = useAuiState((s) => {
 		const custom = s.message.metadata?.custom as { opencode?: { parts?: unknown } } | undefined;
@@ -29,9 +49,7 @@ export const BashTerminal: ToolCallComponent = ({ args, result, status, toolCall
 	const stderr = parsed.stderr ? normalizeBashOutput(parsed.stderr) : undefined;
 	const exitCode = parsed.exitCode ?? 0;
 	const hasOutput = Boolean(stdout || stderr);
-	const isError = !isRunning && exitCode !== 0;
-
-	const summaryText = getCommandSummary(args);
+	const isError = isTerminalToolError({ status, exitCode, isError: toolIsError });
 
 	const completeIcon = isError ? (
 		<CircleXIcon className="text-destructive size-3 shrink-0" />
@@ -42,12 +60,13 @@ export const BashTerminal: ToolCallComponent = ({ args, result, status, toolCall
 	return (
 		<SoloAwareExpandableRow
 			kind="terminal"
-			liveVerb="Running"
-			doneVerb={isCancelled ? "Cancelled" : isError ? "Failed" : "Ran"}
-			object={summaryText || undefined}
+			liveVerb={liveVerb}
+			doneVerb={isCancelled ? "Cancelled" : isError ? "Failed" : doneVerb}
+			object={object}
 			status={status}
 			disclosureId={toolCallId}
-			hasDetail={isRunning ? Boolean(command) || hasOutput : hasOutput}
+			toolCallId={toolCallId}
+			hasDetail={isInFlight ? Boolean(command) || hasOutput : hasOutput}
 			completeIcon={completeIcon}
 			hideSoloWithoutDetail={!isError && !isCancelled}
 			detail={
@@ -70,5 +89,46 @@ export const BashTerminal: ToolCallComponent = ({ args, result, status, toolCall
 			}
 		/>
 	);
+}
+
+export const BashTerminal: ToolCallComponent = ({ args, result, status, toolCallId, isError }) => {
+	const summaryText = getCommandSummary(args);
+
+	return (
+		<TerminalCommandRow
+			args={args}
+			result={result}
+			status={status}
+			toolCallId={toolCallId}
+			isError={isError}
+			liveVerb="Running"
+			doneVerb="Ran"
+			object={summaryText || undefined}
+		/>
+	);
 };
 BashTerminal.displayName = "BashTerminal";
+
+export const BackgroundProcessTerminal: ToolCallComponent = ({
+	args,
+	result,
+	status,
+	toolCallId,
+	isError,
+}) => {
+	const { liveVerb, doneVerb, object } = getBackgroundProcessLabel(args);
+
+	return (
+		<TerminalCommandRow
+			args={args}
+			result={result}
+			status={status}
+			toolCallId={toolCallId}
+			isError={isError}
+			liveVerb={liveVerb}
+			doneVerb={doneVerb}
+			object={object}
+		/>
+	);
+};
+BackgroundProcessTerminal.displayName = "BackgroundProcessTerminal";

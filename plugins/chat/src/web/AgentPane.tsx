@@ -56,6 +56,7 @@ import {
 } from "./slash-commands/client-slash-commands";
 import { ChatPaneOpeners } from "./panes/chat-pane-openers";
 import { FollowPlanApproval } from "./plan/follow-plan-approval";
+import { ChatReadingProvider, type ChatReading } from "./reading/chat-reading";
 import { useTracker } from "./shared/telemetry";
 import { Thread } from "./thread/thread";
 import { TranscriptProviders, useTranscriptAui } from "./thread/transcript-scope";
@@ -73,6 +74,8 @@ export interface AgentPaneServices {
 	readonly focus: ComposerFocus;
 	/** The window's query cache: Kilo's agent, model and command catalogs. */
 	readonly queries: QueryClient;
+	/** The window's Reading Mode (Focus, the reading control, Saved). */
+	readonly reading?: ChatReading;
 }
 
 interface ChatContext {
@@ -143,10 +146,7 @@ function AgentPane({
 	const { mounted, thread } = useMountedChat(chatId);
 	// Keyed on the folders' content, not the array, so a re-published
 	// workspace with the same folders keeps the composer context.
-	const workspaceFolders = useStableValue(
-		(workspace?.folders ?? []).map(({ path, isPrimary }) => ({ path, isPrimary })),
-		sameFolders,
-	);
+	const workspaceFolders = useStableValue(context.folders, sameFolders);
 
 	const createChat = async (): Promise<CreatedChat> => {
 		if (!workSessions) throw new Error("Kilo chats aren't available.");
@@ -257,7 +257,14 @@ function AgentPane({
 							focusRoot={() => focusComposerIn(rootRef.current)}
 						>
 							<ForkProvider value={forkValue}>
-								<Thread />
+								<ChatReadingProvider
+									reading={services.reading}
+									workSessionId={workSessionId}
+									paneId={pane.id}
+									chatId={chatId}
+								>
+									<Thread />
+								</ChatReadingProvider>
 							</ForkProvider>
 						</ChatThread>
 					</ChatConnectionProvider>
@@ -382,8 +389,8 @@ export interface ChatThreadProps {
 
 /**
  * A chat's runtime and the providers its transcript and composer read, around
- * `children`. Registered with the window's composer domain while it belongs
- * to a work session.
+ * `children`. Keeps its unsent draft with the window's composer domain, and
+ * registers the pane for focus/insert while it belongs to a work session.
  */
 export function ChatThread({
 	composer,
@@ -438,15 +445,13 @@ export function ChatThread({
 								commandNames.current = names;
 							}}
 						/>
-						{composer.workSessionId ? (
-							<ComposerRegistration
-								focus={focus}
-								workSessionId={composer.workSessionId}
-								paneId={paneId}
-								chatId={options.chatId}
-								focusRoot={focusRoot}
-							/>
-						) : null}
+						<ComposerRegistration
+							focus={focus}
+							workSessionId={composer.workSessionId}
+							paneId={paneId}
+							chatId={options.chatId}
+							focusRoot={focusRoot}
+						/>
 						<FollowPlanApproval />
 						<ThreadPaneOpeners>
 							<TranscriptProviders
@@ -510,17 +515,18 @@ function CommandNames({
 }
 
 /**
- * Registers the pane's composer with the window's composer domain and keeps
- * its draft, once the runtime shows the pane's chat: a chat's thread loads
- * after a placeholder thread whose composer is thrown away (and emptied)
- * when it does.
+ * Registers the composer with the window's composer domain and keeps its
+ * draft (for a work session pane, or for the New Session page when
+ * `workSessionId` is null), once the runtime shows the pane's chat: a chat's
+ * thread loads after a placeholder thread whose composer is thrown away (and
+ * emptied) when it does.
  */
 function ComposerRegistration({
 	chatId,
 	...props
 }: {
 	focus: ComposerFocus;
-	workSessionId: string;
+	workSessionId: string | null;
 	paneId: string;
 	/** The chat the pane opened, or null for a draft. */
 	chatId: string | null;
@@ -539,7 +545,7 @@ function ShownComposerRegistration({
 	focusRoot,
 }: {
 	focus: ComposerFocus;
-	workSessionId: string;
+	workSessionId: string | null;
 	paneId: string;
 	focusRoot: () => void;
 }) {
@@ -564,6 +570,6 @@ function ShownComposerRegistration({
 		() => focus.reportDraft(workSessionId, paneId, text),
 		[focus, paneId, workSessionId, text],
 	);
-	useAuiEvent("composer.send", () => focus.reportDraft(workSessionId, paneId, ""));
+	useAuiEvent("composer.send", () => focus.clearDraft(workSessionId, paneId));
 	return null;
 }

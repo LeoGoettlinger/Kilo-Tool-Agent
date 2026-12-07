@@ -8,6 +8,7 @@ import { ProviderIcon } from "@kilo-desktop/ui/components/provider-icon";
 import { ButtonSkeleton } from "@kilo-desktop/ui/components/button-skeleton";
 import { KiloGatewayAccountLoadingState, KiloGatewayAccountPanel } from "./KiloGatewayAccountPanel";
 import { useKiloAccount } from "../use-kilo-account";
+import { useSettingsTarget } from "@kilo-desktop/ui/components/settings-page-header";
 
 /** What a Kilo account gives you; matches the onboarding sign-in step. */
 const KILO_ACCOUNT_SUMMARY = "One account for frontier models, credits, and your team's settings.";
@@ -29,10 +30,12 @@ export function KiloAccountPanel() {
 	const showAccountDetails = signedIn || showDeviceAuth || profileFailed;
 	const email = auth.profile?.profile.email;
 
+	const target = useSettingsTarget("kilo.shell/kilo-account");
 	if (initialLoading) return <KiloRowLoading connected={connected} />;
 
 	return (
 		<div
+			{...target}
 			className="min-w-0"
 			data-qa-id="account-kilo-row"
 			data-state={showAccountDetails ? "expanded" : "summary"}
@@ -62,6 +65,7 @@ export function KiloAccountPanel() {
 								showDeviceAuth,
 								signedIn,
 								profileFailed,
+								expired: auth.signInExpired,
 								email,
 							})}
 						</span>
@@ -86,7 +90,7 @@ export function KiloAccountPanel() {
 							Sign out
 						</Button>
 					) : null}
-					{!signedIn && !profileFailed && !showDeviceAuth ? (
+					{!signedIn && !profileFailed && !showDeviceAuth && !auth.signOutError ? (
 						<Button
 							type="button"
 							variant="outline"
@@ -102,6 +106,25 @@ export function KiloAccountPanel() {
 				</SummaryCard.Actions>
 			</SummaryCard.Row>
 
+			{auth.signOutError ? (
+				<div
+					data-qa-id="account-kilo-signout-error"
+					role="alert"
+					className="border-border flex items-center justify-between gap-2 border-t px-4 py-2 text-sm"
+				>
+					<span data-qa-id="account-kilo-signout-message">{auth.signOutError}</span>
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						onClick={auth.signOut}
+						data-qa-id="account-kilo-signout-retry"
+					>
+						Retry
+					</Button>
+				</div>
+			) : null}
+
 			{showAccountDetails ? (
 				<div className="border-border bg-background/60 border-t p-4">
 					<KiloGatewayAccountPanel showSignOut={false} />
@@ -116,12 +139,14 @@ function kiloDescription(input: {
 	showDeviceAuth: boolean;
 	signedIn: boolean;
 	profileFailed: boolean;
+	expired: boolean;
 	email: string | undefined;
 }): string {
 	if (input.unavailableMessage) return input.unavailableMessage;
 	if (input.showDeviceAuth) return "Finish connecting your Kilo account.";
 	if (input.profileFailed) return "Your account is connected, but its profile could not be loaded.";
 	if (input.signedIn) return `Signed in as ${input.email ?? "your Kilo account"}`;
+	if (input.expired) return "Your sign-in has expired or was revoked. Sign in again.";
 	return "Not signed in.";
 }
 

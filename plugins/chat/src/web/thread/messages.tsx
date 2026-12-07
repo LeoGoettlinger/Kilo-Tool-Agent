@@ -30,7 +30,7 @@ import {
 
 import type { DomainObjectState } from "@kilo-desktop/kernel";
 import { useDomainObjectState } from "@kilo-desktop/kernel/web";
-import { KiloAccount } from "@kilo-desktop/plugin-core/contracts";
+import { Chats, KiloAccount } from "@kilo-desktop/plugin-core/contracts";
 import { Button } from "@kilo-desktop/ui/components/button";
 import {
 	Collapsible,
@@ -51,6 +51,7 @@ import { cn } from "@kilo-desktop/ui/lib/utils";
 import { useIsAfterPendingBoundary } from "../checkpoints/checkpoint-revert";
 import { retryFailedPrompt } from "../checkpoints/retry-failed-prompt";
 import { retryFailedTurn } from "../checkpoints/retry-failed-turn";
+import { EditMessageButton } from "../checkpoints/edit-message-button";
 import { useRevertPending } from "../checkpoints/revert-pending";
 import { RevertToHereButton } from "../checkpoints/revert-to-here-button";
 import { ForkFromHereButton } from "../fork/fork-from-here-button";
@@ -91,7 +92,11 @@ import {
 	openCodeTextIsStreaming,
 } from "./assistant-working-indicator-mode";
 import { UserMessageAttachments } from "./attachment";
-import { displayChatError, isKiloSignInError, messageErrorText } from "./chat-error";
+import { ReplyTextSurface } from "../reading/reading-ui";
+import { ReadReplyButton } from "../reading/reply-focus";
+import { BookmarkButton } from "../saved/BookmarkButton";
+import { UserEditComposer } from "./user-edit-composer";
+import { chatErrorHint, displayChatError, isKiloSignInError, messageErrorText } from "./chat-error";
 import { MarkdownText } from "./markdown-text";
 import { Reasoning } from "./reasoning";
 import { TooltipIconButton } from "./tooltip-icon-button";
@@ -105,7 +110,9 @@ import {
 
 export const ThreadMessage: FC = () => {
 	const role = useAuiState((s) => s.message.role);
-	return role === "user" ? <UserMessage /> : <AssistantMessage />;
+	const isEditing = useAuiState((s) => s.message.composer.isEditing);
+	if (role !== "user") return <AssistantMessage />;
+	return isEditing ? <UserEditComposer /> : <UserMessage />;
 };
 
 const MessageCopyButton: FC = () => {
@@ -150,14 +157,8 @@ const KiloMessageErrorBanner: FC = () => {
 	const { connection } = useChatConnection();
 	const model = useOptionalChatModelSelection()?.model;
 	const authenticated = useDomainObjectState(KiloAccount, selectAuthenticated) ?? null;
-	const connectionUnavailable =
-		useDomainObjectState(KiloAccount, selectConnectionUnavailable) ?? true;
-	const signingIn = useDomainObjectState(KiloAccount, selectSigningIn) ?? false;
-	const { signIn } = useKiloSignIn();
 	const errorText = useAuiState((s) => messageErrorText(s.message.status));
 	const isLast = useAuiState((s) => s.message.isLast);
-	const isKiloModel = model !== undefined && isKiloGatewayProvider({ id: model.providerID });
-	const offerSignIn = isKiloModel && !connectionUnavailable && authenticated === false;
 	const signedIn = authenticated === true && isKiloSignInError(errorText);
 	const retrying = useRef(false);
 
@@ -213,12 +214,33 @@ const KiloMessageErrorBanner: FC = () => {
 	}
 
 	return (
-		<ErrorPrimitive.Root
-			className="aui-message-error-root border-border bg-background mt-2 flex items-center justify-between gap-3 rounded-md border p-3 text-sm"
-			data-qa-id="chat-message-error"
-		>
-			<span className="aui-message-error-message text-destructive line-clamp-2 min-w-0 flex-1">
-				{displayChatError(errorText)}
+		<ErrorPrimitive.Root className={CHAT_ERROR_CARD} data-qa-id="chat-message-error">
+			<ChatErrorContent errorText={errorText} />
+		</ErrorPrimitive.Root>
+	);
+};
+
+const CHAT_ERROR_CARD =
+	"aui-message-error-root border-border bg-background mt-2 flex items-center justify-between gap-3 rounded-md border p-3 text-sm";
+
+/** A turn's error, tidied, with Connect when a Kilo model needs a sign-in. */
+const ChatErrorContent: FC<{ errorText: string | undefined }> = ({ errorText }) => {
+	const model = useOptionalChatModelSelection()?.model;
+	const authenticated = useDomainObjectState(KiloAccount, selectAuthenticated) ?? null;
+	const connectionUnavailable =
+		useDomainObjectState(KiloAccount, selectConnectionUnavailable) ?? true;
+	const signingIn = useDomainObjectState(KiloAccount, selectSigningIn) ?? false;
+	const { signIn } = useKiloSignIn();
+	const hint = chatErrorHint(errorText);
+	const isKiloModel = model !== undefined && isKiloGatewayProvider({ id: model.providerID });
+	const offerSignIn = isKiloModel && !connectionUnavailable && authenticated === false;
+	return (
+		<>
+			<span className="flex min-w-0 flex-1 flex-col gap-0.5">
+				<span className="aui-message-error-message text-destructive line-clamp-2">
+					{displayChatError(errorText)}
+				</span>
+				{hint ? <span className="text-muted-foreground">{hint}</span> : null}
 			</span>
 			{offerSignIn ? (
 				<Button
@@ -233,7 +255,27 @@ const KiloMessageErrorBanner: FC = () => {
 					{signingIn ? "Connecting…" : "Connect"}
 				</Button>
 			) : null}
-		</ErrorPrimitive.Root>
+		</>
+	);
+};
+
+/**
+ * The chat's last turn failed before Kilo replied (e.g. it refused the model),
+ * so no reply carries the error: it is shown after the prompt instead.
+ */
+export const UnansweredTurnError: FC = () => {
+	const chatId = useAuiState((s) => s.threadListItem.remoteId);
+	const error = useDomainObjectState(Chats, (state) =>
+		chatId ? state.chats[chatId]?.activity.lastError : undefined,
+	);
+	const unanswered = useAuiState(
+		(s) => !s.thread.isRunning && s.thread.messages.at(-1)?.role === "user",
+	);
+	if (!unanswered || !error) return null;
+	return (
+		<div role="alert" className={CHAT_ERROR_CARD} data-qa-id="chat-message-error">
+			<ChatErrorContent errorText={error.message} />
+		</div>
 	);
 };
 
@@ -490,7 +532,11 @@ const AssistantMessage: FC = () => {
 								case "group-activity":
 									return <ActivityGroup group={part}>{children}</ActivityGroup>;
 								case "text":
-									return <MarkdownText />;
+									return (
+										<ReplyTextSurface>
+											<MarkdownText />
+										</ReplyTextSurface>
+									);
 								case "reasoning":
 									return <Reasoning {...part} />;
 								case "tool-call":
@@ -568,6 +614,8 @@ const AssistantActionBar: FC<{ hidden: boolean }> = ({ hidden }) => (
 		)}
 	>
 		<MessageCopyButton />
+		<BookmarkButton />
+		<ReadReplyButton />
 		<ActionBarMorePrimitive.Root>
 			<Tooltip disableHoverablePopup>
 				<TooltipTrigger
@@ -632,9 +680,10 @@ const UserActionBar: FC = () => {
 				hidden ? "pointer-events-none opacity-0" : "opacity-100",
 			)}
 		>
+			<MessageCopyButton />
+			<EditMessageButton />
 			<RevertToHereButton />
 			<ForkFromHereButton />
-			<MessageCopyButton />
 		</ActionBarPrimitive.Root>
 	);
 };

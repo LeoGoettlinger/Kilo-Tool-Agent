@@ -8,7 +8,7 @@ import {
 	WorkSessionsWindow,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import { BOARD_COMMANDS, BOARD_VIEW, CLEAR_BOARD_DIALOG } from "../contracts";
+import { BOARD_COMMANDS, BOARD_VIEW, BoardWindow, CLEAR_BOARD_DIALOG } from "../contracts";
 import {
 	addColumnForNaming,
 	requestClear,
@@ -47,9 +47,23 @@ function columnsWidth(): number | undefined {
  * without kilo.work-sessions' objects, kilo.shell or telemetry consent.
  */
 export const boardWebEntry = definePlugin({
-	activate(sdk) {
+	register(sdk) {
 		resetUiState();
-		setBoardStore(createBoardStore(sdk));
+		sdk.domainObjects.provide(BoardWindow, (ctx) => {
+			const store = createBoardStore(ctx);
+			setBoardStore(store);
+			return {
+				initialState: { board: store.snapshot(), available: store.available() },
+				methods: {},
+				start() {
+					ctx.onDispose(
+						store.subscribe(() =>
+							ctx.setState({ board: store.snapshot(), available: store.available() }),
+						),
+					);
+				},
+			};
+		});
 		startTelemetry(sdk);
 		sdk.extensions.implement(WorkSessionsView, "board", {
 			component: BoardView,

@@ -118,6 +118,35 @@ describe("hardware profiles", () => {
 		});
 	});
 
+	it("treats an RTX Spark laptop as unified memory with its known bandwidth", () => {
+		const profile = hardwareProfileFromSnapshots(
+			{
+				cpu: { brand: "NVIDIA Grace", manufacturer: "NVIDIA" },
+				memory: { total: 128 * GIBIBYTE },
+				graphics: {
+					controllers: [
+						{
+							model: "NVIDIA RTX Spark N1X",
+							vendor: "NVIDIA",
+							vram: 16 * 1024,
+							vramDynamic: false,
+						} as never,
+					],
+				},
+			},
+			"win32",
+		);
+
+		expect(profile).toEqual({
+			name: "RTX Spark N1X",
+			kind: "unified-memory",
+			accelerator: "cuda",
+			memoryTotalBytes: 128 * GIBIBYTE,
+			systemMemoryTotalBytes: 128 * GIBIBYTE,
+			memoryBandwidthGBps: 300,
+		});
+	});
+
 	it("recognizes DGX Spark from its GB10 system identity and unified memory", () => {
 		const profile = hardwareProfileFromSnapshots(
 			{

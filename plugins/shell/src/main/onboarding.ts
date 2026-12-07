@@ -1,9 +1,4 @@
-import {
-	mainHost,
-	type DomainObjectProvider,
-	type KvStore,
-	type PluginSdk,
-} from "@kilo-desktop/kernel";
+import { mainHost, type KvStore, type PluginSdk } from "@kilo-desktop/kernel";
 
 import { ONBOARDING_VERSION, Onboarding, type OnboardingState } from "../contracts";
 
@@ -18,6 +13,10 @@ interface OnboardingStore extends Record<string, unknown> {
 export interface OnboardingOptions {
 	/** Reads the outcome origin's kilo-ui saved; null when there is none. */
 	readonly readOriginOnboarding?: (sdk: PluginSdk) => string | null;
+	/** Called whenever onboarding is shown, completed, or skipped. */
+	readonly onEvent?: (
+		event: "onboarding-shown" | "onboarding-completed" | "onboarding-skipped",
+	) => void;
 }
 
 /**
@@ -45,24 +44,26 @@ export function provideOnboarding(sdk: PluginSdk, options: OnboardingOptions = {
 		}
 	}
 
-	const onboarding: DomainObjectProvider<typeof Onboarding> = sdk.domainObjects.provide(
-		Onboarding,
-		{
+	sdk.domainObjects.provide(Onboarding, (ctx) => {
+		function record(outcome: "completed" | "skipped"): void {
+			const next: OnboardingState = { outcome, version: ONBOARDING_VERSION };
+			store?.set({ onboarding: next });
+			ctx.setState(next);
+			ctx.emit(outcome, {});
+			options.onEvent?.(outcome === "completed" ? "onboarding-completed" : "onboarding-skipped");
+		}
+		return {
 			initialState: store?.get("onboarding") ?? SKIPPED,
 			methods: {
 				complete: () => record("completed"),
 				skip: () => record("skipped"),
-				markShown: () => onboarding.emit("shown", {}),
+				markShown: () => {
+					ctx.emit("shown", {});
+					options.onEvent?.("onboarding-shown");
+				},
 			},
-		},
-	);
-
-	function record(outcome: "completed" | "skipped"): void {
-		const next: OnboardingState = { outcome, version: ONBOARDING_VERSION };
-		store?.set({ onboarding: next });
-		onboarding.setState(next);
-		onboarding.emit(outcome, {});
-	}
+		};
+	});
 }
 
 /**

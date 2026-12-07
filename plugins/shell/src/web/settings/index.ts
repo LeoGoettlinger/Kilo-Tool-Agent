@@ -23,7 +23,7 @@ import { ShortcutsSettings } from "./ShortcutsSettings";
 import { MailSettings } from "./MailSettings";
 
 export { SettingsLanding, SettingsLayout, SettingsSectionRoute } from "./SettingsLayout";
-export { SettingsSidebar } from "./SettingsSidebar";
+export { ShortcutSettingsBridge } from "./shortcut-settings";
 
 /**
  * The settings area: the host (routes, layout and sidebar, exported for the

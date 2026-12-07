@@ -30,7 +30,7 @@ async function serverCall<T>(label: string, call: () => Promise<T>): Promise<T> 
  * the app's stamp, so it is never listed, and is deleted afterwards.
  */
 export function provideGeneration(sdk: PluginSdk, chats: ConversationsService): void {
-	sdk.domainObjects.provide(Generation, {
+	sdk.domainObjects.provide(Generation, () => ({
 		initialState: {},
 		methods: {
 			generate: async ({ directory, title, system, prompt, schema, model }) => {
@@ -73,5 +73,5 @@ export function provideGeneration(sdk: PluginSdk, chats: ConversationsService): 
 				return { branch };
 			},
 		},
-	});
+	}));
 }

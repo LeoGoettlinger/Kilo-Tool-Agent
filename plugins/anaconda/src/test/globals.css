@@ -5,3 +5,5 @@
 @source "../../../../packages/ui";
 @source "../../../../packages/kernel/src";
 @source "../";
+/* Tests render the real shell (renderShell), whose settings layout sizes the Settings modal. */
+@source "../../../shell/src/web";

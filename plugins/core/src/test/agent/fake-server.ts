@@ -9,6 +9,7 @@ export const CONNECTION: KiloServerConnection = {
 	password: "secret",
 	version: "7.8.17",
 	globalDirectory: "/home",
+	gatewayOrigin: "https://api.kilo.ai",
 };
 
 /** Behaves like KiloServerManager without a process: records what each spawn saw. */

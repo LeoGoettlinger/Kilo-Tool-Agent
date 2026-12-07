@@ -44,6 +44,7 @@ const selectModels = (state: ModelsState) => state;
 const selectProviderReady = (account: AccountState): CatalogAccount["providerReady"] =>
 	account.connection === "pending" ? undefined : account.connection === "connected";
 const selectOrganizationId = (account: AccountState) => account.profile?.currentOrgId ?? null;
+const selectSignInExpired = (account: AccountState) => account.signInExpired;
 
 /**
  * The picker's catalog from kilo.core's models, with the gateway's details
@@ -55,6 +56,7 @@ function useModelCatalog() {
 	const models = useDomainObjectState(Models, selectModels);
 	const providerReady = useDomainObjectState(KiloAccount, selectProviderReady);
 	const organizationId = useDomainObjectState(KiloAccount, selectOrganizationId) ?? null;
+	const kiloSignInExpired = useDomainObjectState(KiloAccount, selectSignInExpired) ?? false;
 	const details = useDomainObjectState(Models, selectDetails) ?? NO_DETAILS;
 	const ready = models?.ready === true;
 	const aiProviders = models?.aiProviders;
@@ -73,6 +75,7 @@ function useModelCatalog() {
 					{
 						...(providerReady === undefined ? {} : { providerReady }),
 						organizationId,
+						kiloSignInExpired,
 					},
 				)
 			: undefined;

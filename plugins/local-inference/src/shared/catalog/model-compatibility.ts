@@ -42,7 +42,8 @@ function quantizationBytesPerParameter(method: string): number | null {
 		return 2;
 	}
 
-	const quantizedBits = normalized.match(/(?:^|_)I?Q(\d+)(?:_|$)/)?.[1];
+	// Word boundaries, not only "_", so a labelled method ("IQ2 · vision") still reads as IQ2.
+	const quantizedBits = normalized.match(/(?:^|[^A-Z0-9])I?Q(\d+)(?:[^A-Z0-9]|$)/)?.[1];
 	if (!quantizedBits) return null;
 
 	const bytesPerParameter: Readonly<Record<number, number>> = {

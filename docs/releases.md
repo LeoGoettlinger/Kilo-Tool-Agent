@@ -125,16 +125,25 @@ falls back to `UPDATE_PUBLISH_URL` for the build's own track and is otherwise re
 All update URLs must use HTTPS.
 
 After the publish matrix completes without cancellation, the workflow gathers the
-artifacts from successful platform jobs and creates or updates a GitHub Release
-tagged with the exact packaged version: `vX.Y.Z-preview-YYMMDD-HHmmS` for Preview or
-`vX.Y.Z[-prerelease]` for Stable. The finalizer still runs when another platform job
+artifacts from successful platform jobs and creates a GitHub Release tagged with the
+exact packaged version: `vX.Y.Z-preview-YYMMDD-HHmmS` for Preview or
+`vX.Y.Z[-prerelease]` for Stable. The release is created as a **draft**, every asset
+lands on it while it is still a draft — the installers, then the SBOMs — and the last
+step of the run publishes it. The repository enables GitHub
+[immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases),
+which freeze a published release's tag and assets, so nothing may be uploaded,
+replaced, or removed after publication: a run that finds its release already published
+fails instead of writing to it, and the tag reaches the repository only when the draft
+publishes. The finalizer still runs when another platform job
 fails so release notes remain available for native update feeds that were already
 published. Generated notes are grouped by pull-request title prefix into Features
 (`feat`), Fixes (`fix`), Dependencies (`deps` scope or Renovate/Dependabot), and Other
 (everything else, including `e2e`/`test`/`ci` scopes), then sanitized to remove
 pull-request numbers, links, and tracker ids such as `[ABC-123]` before the same body is used by GitHub and the public
 in-app release-note document. Preview the result for any tag without publishing with
-`pnpm --filter @kilo-desktop/desktop release:notes <tag>`.
+`pnpm --filter @kilo-desktop/desktop release:notes <tag>`. SBOMs stay non-blocking: a
+run whose SBOM attachment fails still publishes, and the log warns that the release
+went out without them.
 
 Hand-written highlights (for example a milestone or a change users must know about) lead the
 notes when `apps/desktop/release-highlights/<version>.md` exists for the exact published
@@ -190,7 +199,7 @@ The desktop main bundle loads committed Vite variables from
 builds select `.env.preview` or `.env.stable` from `RELEASE_TRACK`.
 Existing process variables override the committed value, and machine-specific overrides
 can use an ignored `.env.<environment>.local` file. Only public build-time values belong
-in the committed files; secrets remain in GitHub Environments.
+in the committed files; signing and upload credentials live outside the repository.
 
 The Forge compile-time contract uses:
 
@@ -273,36 +282,52 @@ Stable releases publish the version committed in `apps/desktop/package.json`
    not trigger a release; runs from any ref other than `main` are rejected.
 
 Plain `X.Y.Z` is marked latest; suffixed Stable versions are GitHub prereleases.
-Squirrel.Windows limits the prerelease portion to 20 characters. Fresh runs reject an existing
-Stable release; retrying the original workflow run may overwrite it to recover a partial
-publication. Stable workflows are serialized. The release uses only the default
+Squirrel.Windows limits the prerelease portion to 20 characters. Fresh runs reject an
+already-published Stable release; retrying the original workflow run reuses the draft it
+left behind and can replace assets only while that release is still a draft. Stable
+workflows are serialized. The release uses only the default
 `GITHUB_TOKEN` to create the tag and GitHub Release, so no branch-protection bypass is needed.
 
-Signing secrets and update variables live on the GitHub Environments above. `Build`
-attaches the `preview` environment so the same codesign material is available for
+Update variables live on the GitHub Environments above. `Build`
+attaches the `preview` environment so it uses the same signing configuration for
 manual makes. Signed builds therefore run only from `main`, with the same reviewer approval
 as a Preview release; `Build` never assumes the AWS role or publishes to S3. Linux jobs install `fakeroot` for DEB packaging,
 `rpm` (for `rpmbuild`) for RPM packaging, and the `pkg-config`/`libsecret` development packages required to rebuild keytar.
 
 ## Signing credentials
 
-CI uses the following GitHub secret names. Define them on the `preview` and `production`
-environments only, never at repository or organization level, so only reviewer-gated
-`main` runs can read them. Jobs load signing material after `pnpm install`, so dependency
-install scripts never run with it.
+Signing credentials come only from STS bundles. Manual macOS builds get the
+Preview Apple signing bundle. macOS release jobs get Apple signing material
+and the Sentry token; other release jobs get only the Sentry token. Non-macOS
+manual builds never read STS. The STS packaging jobs install lockfile-pinned dependencies
+with lifecycle hooks disabled and consume the bundle without writing step outputs.
+STS errors or missing values fail the job; there is no fallback. To roll a signing
+change back, revert the workflow commit.
 
-| Secret                         | Usage                                                                  |
+Windows signing uses Azure OIDC with the environment configuration below.
+macOS and Windows candidates are smoke-tested in separate jobs without signing or AWS credentials.
+The finalizer checks each archive's original artifact ID and SHA-256 before publishing it.
+Stable requires all five platforms; Preview can publish the successful platforms.
+
+| STS bundle name                | Usage                                                                  |
 | ------------------------------ | ---------------------------------------------------------------------- |
 | `OSX_BUILD_CERTIFICATE_BASE64` | macOS Developer ID `.p12` (base64); imported into a temporary keychain |
 | `OSX_P12_PASSWORD`             | Password for the macOS signing certificate                             |
 | `OSX_NOTARIZATION_KEY`         | App Store Connect API `.p8` key material                               |
 | `OSX_NOTARIZATION_KEY_ID`      | App Store Connect API key ID                                           |
 | `OSX_NOTARIZATION_KEY_ISSUER`  | App Store Connect API issuer ID                                        |
-| `AZURE_CLIENT_ID`              | Azure OIDC app for Windows signing                                     |
-| `AZURE_TENANT_ID`              | Azure tenant                                                           |
-| `AZURE_SUBSCRIPTION_ID`        | Azure subscription                                                     |
-| `AZURE_KEY_VAULT_URI`          | Key Vault URI for `AzureSignTool`                                      |
-| `AZURE_CERT_NAME`              | Certificate name in Key Vault                                          |
+| `DESKTOP_SENTRY_AUTH_TOKEN`    | Source-map upload (exported as `SENTRY_AUTH_TOKEN`)                    |
+
+Windows signing reads these Azure OIDC values from the `preview` and `production`
+GitHub Environments:
+
+| Azure value             | Usage                              |
+| ----------------------- | ---------------------------------- |
+| `AZURE_CLIENT_ID`       | Azure OIDC app for Windows signing |
+| `AZURE_TENANT_ID`       | Azure tenant                       |
+| `AZURE_SUBSCRIPTION_ID` | Azure subscription                 |
+| `AZURE_KEY_VAULT_URI`   | Key Vault URI for `AzureSignTool`  |
+| `AZURE_CERT_NAME`       | Certificate name in Key Vault      |
 
 Forge also accepts local/optional fallbacks:
 

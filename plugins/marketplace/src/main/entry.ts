@@ -23,37 +23,39 @@ export type MarketplaceMainOptions = Pick<MarketplaceDependencies, "which" | "pl
  */
 export function createMarketplaceMainEntry(options: MarketplaceMainOptions = {}): PluginEntry {
 	return definePlugin({
-		activate(sdk) {
-			const api = createMarketplaceApi({
-				connect: async () => {
-					const server = sdk.domainObjects.get(KiloServer);
-					if (!server) throw new KernelError("UNAVAILABLE", "Kilo Server is unavailable.");
-					return server.methods.connect(undefined);
-				},
-				workspaces: () => sdk.domainObjects.get(Workspaces)?.getState().workspaces ?? null,
-				desktopMcps: async () =>
-					sdk.extensions
-						.list(McpServer)
-						.filter((contribution) =>
-							contribution.implementation
-								? contribution.implementation.read() !== undefined
-								: contribution.metadata.command !== undefined,
-						)
-						.map((contribution) => ({ id: contribution.id })),
-				fetch: mainHost(sdk).net.fetch,
-				logger: sdk.logger,
-				...options,
-			});
-			sdk.domainObjects.provide(Marketplace, {
-				initialState: {},
-				methods: {
-					...api,
-					// Commands are found on PATH, so the check waits for the complete environment.
-					checkCommands: async (input) => {
-						await environmentReady(sdk);
-						return api.checkCommands(input);
+		register(sdk) {
+			sdk.domainObjects.provide(Marketplace, (ctx) => {
+				const api = createMarketplaceApi({
+					connect: async () => {
+						const server = ctx.domainObjects.get(KiloServer);
+						if (!server) throw new KernelError("UNAVAILABLE", "Kilo Server is unavailable.");
+						return server.methods.connect(undefined);
 					},
-				},
+					workspaces: () => ctx.domainObjects.get(Workspaces)?.getState().workspaces ?? null,
+					desktopMcps: async () =>
+						ctx.extensions
+							.list(McpServer)
+							.filter((contribution) =>
+								contribution.implementation
+									? contribution.implementation.read() !== undefined
+									: contribution.metadata.command !== undefined,
+							)
+							.map((contribution) => ({ id: contribution.id })),
+					fetch: mainHost(ctx).net.fetch,
+					logger: ctx.logger,
+					...options,
+				});
+				return {
+					initialState: {},
+					methods: {
+						...api,
+						// Commands are found on PATH, so the check waits for the complete environment.
+						checkCommands: async (input) => {
+							await environmentReady(ctx);
+							return api.checkCommands(input);
+						},
+					},
+				};
 			});
 		},
 	});

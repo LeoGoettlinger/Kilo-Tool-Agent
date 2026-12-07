@@ -1,4 +1,4 @@
-import { KernelError, type PluginSdk } from "@kilo-desktop/kernel";
+import { KernelError, type DomainObjectAccess, type PluginSdk } from "@kilo-desktop/kernel";
 import { KiloServer, type ChatSummary } from "@kilo-desktop/plugin-core/contracts";
 
 import {
@@ -10,6 +10,10 @@ import {
 	type WorkSession,
 	type WorkSessionIsolation,
 } from "../../contracts/model";
+
+type IsolationSdk = Pick<PluginSdk, "extensions" | "context" | "logger"> & {
+	readonly domainObjects: DomainObjectAccess;
+};
 
 /** Where a work session was placed: its copy, or nothing for the workspace's checkout. */
 export interface Placement {
@@ -25,19 +29,19 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
 
 const NO_VCS = "Isolated copies are unavailable — no version control plugin is active.";
 
-export function vcsOf(sdk: PluginSdk): VcsImplementation | undefined {
+export function vcsOf(sdk: Pick<PluginSdk, "extensions">): VcsImplementation | undefined {
 	return sdk.extensions.exclusive(Vcs).winner?.implementation;
 }
 
 /** Keeps `hasVcs` true while the `vcs` point's winner is implemented. */
-export function followVcs(sdk: PluginSdk): void {
+export function followVcs(sdk: Pick<PluginSdk, "extensions" | "context">): void {
 	const local = HAS_VCS_KEY.slice(HAS_VCS_KEY.indexOf("/") + 1);
 	const publish = () => sdk.context.set(local, vcsOf(sdk) !== undefined);
 	publish();
 	sdk.extensions.subscribe(Vcs, publish);
 }
 
-function primaryFolder(sdk: PluginSdk, workspaceId: string | null): string {
+function primaryFolder(sdk: IsolationSdk, workspaceId: string | null): string {
 	if (!workspaceId) throw new KernelError("VALIDATION", "Isolated sessions need a workspace.");
 	const workspace = sdk.domainObjects
 		.get(Workspaces)
@@ -60,7 +64,7 @@ function rethrow(label: string, error: unknown): never {
  * workspace or its primary folder, creating the work session fails.
  */
 export async function placeWorkSession(
-	sdk: PluginSdk,
+	sdk: IsolationSdk,
 	workspaceId: string | null,
 	isolation: WorkSessionIsolation | undefined,
 ): Promise<Placement | undefined> {
@@ -92,7 +96,7 @@ export async function placeWorkSession(
 }
 
 /** Removes a copy this plugin created for a work session that couldn't be created. */
-export async function discardPlacement(sdk: PluginSdk, placement: Placement): Promise<void> {
+export async function discardPlacement(sdk: IsolationSdk, placement: Placement): Promise<void> {
 	if (!placement.created || !placement.directory) return;
 	try {
 		await vcsOf(sdk)?.removeCopy({ directory: placement.directory });
@@ -106,7 +110,7 @@ export async function discardPlacement(sdk: PluginSdk, placement: Placement): Pr
  * released first (best effort — a directory still in use only makes the
  * removal fail, which is reported), then the copy and its managed branch.
  */
-export async function removeWorkSessionCopy(sdk: PluginSdk, directory: string): Promise<void> {
+export async function removeWorkSessionCopy(sdk: IsolationSdk, directory: string): Promise<void> {
 	const vcs = vcsOf(sdk);
 	if (!vcs) throw new KernelError("UNAVAILABLE", NO_VCS);
 	try {
@@ -119,7 +123,7 @@ export async function removeWorkSessionCopy(sdk: PluginSdk, directory: string): 
 
 /** The branches and copies a new work session in the workspace can choose from. */
 export async function isolationOptions(
-	sdk: PluginSdk,
+	sdk: IsolationSdk,
 	workspaceId: string,
 ): Promise<IsolationOptions | null> {
 	const vcs = vcsOf(sdk);
@@ -156,7 +160,7 @@ export async function isolationOptions(
 
 /** Never throws: a failed link only costs the Agent Manager entry its chat. */
 export async function linkAgentManager(
-	sdk: PluginSdk,
+	sdk: Pick<PluginSdk, "extensions" | "logger">,
 	input: { directory: string; chatId: string; baseRef?: string | undefined },
 ): Promise<boolean> {
 	const vcs = vcsOf(sdk);

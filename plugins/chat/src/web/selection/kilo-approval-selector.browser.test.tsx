@@ -24,7 +24,7 @@ async function renderSelector(mode: "manual" | "auto") {
 			implementation={approvalAction}
 			context={CONTEXT}
 		/>,
-		{ chatMain: definePlugin({ activate: (sdk) => activateAutoApprove(sdk) }) },
+		{ chatMain: definePlugin({ register: (sdk) => activateAutoApprove(sdk) }) },
 	);
 	await vi.waitFor(() =>
 		expect(host.renderer.sdkFor("kilo.chat").domainObjects.get(AutoApprove)).not.toBeNull(),

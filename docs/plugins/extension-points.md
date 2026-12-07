@@ -50,7 +50,7 @@ import { definePlugin } from "@kilo-desktop/kernel";
 import { SettingsSection } from "@kilo-desktop/plugin-shell/contracts";
 
 export const helloWebEntry = definePlugin({
-	activate(sdk) {
+	register(sdk) {
 		sdk.extensions.implement(SettingsSection, "hello", { component: HelloSettings });
 	},
 });
@@ -75,7 +75,12 @@ you can.
 
 **Self-sufficient contributions.** A contribution gets its data from its
 own plugin (its domain objects), never from the component that hosts it, so
-it works in any host and any window.
+it works in any host and any window. React components rendered via
+`RenderContribution` automatically receive a scoped SDK so `useDomainObject` /
+`useDomainObjectState` attribute subscriptions to that mounted view; imperative
+contributions that subscribe to domain objects should use
+`sdk.extensions.implementWith(Point, id, (ctx) => impl)` so their
+subscriptions are attributed to the contribution and disposed on unbind.
 
 **The window frame.** kilo.shell names its layout regions by where they
 are, `<region>-<slot>`, so you can find where to put something:

@@ -13,6 +13,8 @@ export const SEARCH_WORK_SESSIONS_COMMAND = "kilo.work-sessions/search-work-sess
 export const OPEN_WORK_SESSION_COMMAND = "kilo.work-sessions/open-work-session";
 /** Runs in the main window: shows a work sessions view there (from any window). Args `{ view }`. */
 export const SHOW_WORK_SESSIONS_VIEW_COMMAND = "kilo.work-sessions/show-work-sessions-view";
+/** Opens the Saved page. Args `{ source }`: where it was opened from, for telemetry (e.g. `"toast-view"`). */
+export const SHOW_SAVED_COMMAND = "kilo.work-sessions/show-saved";
 /** Opens the "+" picker of the open work session. */
 export const NEW_PANE_COMMAND = "kilo.work-sessions/new-pane";
 /** Closes a pane of the open work session. Args `{ paneId }`, else the active pane. */
@@ -36,6 +38,8 @@ export const CLOSE_ALL_PANES_COMMAND = "kilo.work-sessions/close-all-panes";
 export const COPY_PANE_PATH_COMMAND = "kilo.work-sessions/copy-pane-path";
 /** Copies the pane's file path relative to the work session folder holding it. */
 export const COPY_PANE_RELATIVE_PATH_COMMAND = "kilo.work-sessions/copy-pane-relative-path";
+/** Reveals the pane's file in the OS file manager, when it is inside the work session's folders. */
+export const REVEAL_PANE_IN_FILE_MANAGER_COMMAND = "kilo.work-sessions/reveal-pane-in-file-manager";
 /** Moves the pane into the group above, else into a new group above. */
 export const MOVE_PANE_UP_COMMAND = "kilo.work-sessions/move-pane-up";
 /** Moves the pane into the group below, else into a new group below. */

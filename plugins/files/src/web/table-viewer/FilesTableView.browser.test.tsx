@@ -70,6 +70,8 @@ function baseHandlers(read: DocumentMethods["read"]): DocumentMethods {
 		read,
 		listExternalEditors: async () => ({ editors: [] }),
 		openExternalEditor: async () => ({ opened: true }),
+		rename: async ({ relativePath }) => ({ relativePath }),
+		trash: async () => ({ trashed: true }),
 		write: async () => ({ status: "saved", revision: REVISION_B }),
 		gitStatus: async () => null,
 	};

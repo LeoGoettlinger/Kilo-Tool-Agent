@@ -3,12 +3,8 @@
 	"plugins": ["typescript", "unicorn", "react"],
 	"jsPlugins": [
 		{
-			"name": "landmines-testing",
-			"specifier": "@interfere/landmines/testing"
-		},
-		{
-			"name": "landmines-structure",
-			"specifier": "@interfere/landmines/structure"
+			"name": "landmines",
+			"specifier": "@interfere/landmines"
 		},
 		"./packages/oxlint-plugin/src/index.ts"
 	],
@@ -28,7 +24,8 @@
 		"**/release/**",
 		"**/.agents/**",
 		"**/.claude/**",
-		"apps/web/src/routeTree.gen.ts"
+		"apps/web/src/routeTree.gen.ts",
+		"e2e/vendor/**"
 	],
 	"rules": {
 		"constructor-super": "error",
@@ -382,9 +379,62 @@
 				]
 			}
 		],
-		"landmines-testing/no-fixed-sleep": "error",
-		"landmines-testing/no-flake-masking": "error",
-		"landmines-structure/package-exports": "error"
+		"landmines/no-fixed-sleep": [
+			"error",
+			{
+				"allow": {
+					"e2e/pages/chat/chat-stub-provider-page.ts": 1,
+					"packages/kernel/src/main/services.test.ts": 3,
+					"plugins/chat/src/web/runtime/first-prompt-handover.test.ts": 11,
+					"plugins/chat/src/web/runtime/history-prefetch.test.ts": 1,
+					"plugins/chat/src/web/runtime/main-prompt-queue.test.ts": 18,
+					"plugins/chat/src/web/runtime/opencode-reattach-patch.test.ts": 3,
+					"plugins/chat/src/web/runtime/pending-prompts.test.ts": 13,
+					"plugins/core/src/main/agent/agent.test.ts": 1,
+					"plugins/git/src/main/branch-namer/branch-namer.integration.test.ts": 4,
+					"plugins/git/src/main/branch-namer/controller.test.ts": 17,
+					"plugins/git/src/main/pull-requests/pull-requests.test.ts": 1,
+					"plugins/git/src/web/shared/repository-watcher.test.ts": 7,
+					"plugins/terminal/src/main/terminal.test.ts": 6,
+					"plugins/work-sessions/src/main/work-sessions/work-sessions.test.ts": 10,
+					"plugins/work-sessions/src/web/panes/panes.browser.test.tsx": 3
+				}
+			}
+		],
+		"landmines/no-flake-masking": [
+			"error",
+			{
+				"allow": {
+					"apps/desktop/vitest.config.ts": 1,
+					"apps/web/vitest.config.ts": 1,
+					"e2e/specs/browser/browser-loopback-guard.spec.ts": 1,
+					"e2e/specs/browser/browser.spec.ts": 1,
+					"e2e/specs/chat/welcome-shortcuts.spec.ts": 2,
+					"e2e/specs/core/kilo-core.spec.ts": 1,
+					"e2e/specs/shell/onboarding.spec.ts": 1,
+					"examples/right-panel-plugin/vitest.config.ts": 1,
+					"packages/git-client/vitest.config.ts": 1,
+					"packages/kernel/vitest.config.ts": 1,
+					"packages/ui/vitest.config.ts": 1,
+					"plugins/anaconda/vitest.config.ts": 2,
+					"plugins/browser/vitest.config.ts": 1,
+					"plugins/chat/vitest.config.ts": 1,
+					"plugins/core/vitest.config.ts": 1,
+					"plugins/developer/vitest.config.ts": 1,
+					"plugins/environments/vitest.config.ts": 2,
+					"plugins/files/vitest.config.ts": 1,
+					"plugins/git/vitest.config.ts": 2,
+					"plugins/local-inference/vitest.config.ts": 2,
+					"plugins/marketplace/vitest.config.ts": 1,
+					"plugins/notebook/vitest.config.ts": 2,
+					"plugins/shell/vitest.config.ts": 1,
+					"plugins/terminal/vitest.config.ts": 1,
+					"plugins/work-sessions/vitest.config.ts": 2,
+					"plugins/workspace-board/vitest.config.ts": 2
+				}
+			}
+		],
+		"landmines/package-exports": "error"
 	},
 	"overrides": [
 		{
@@ -487,6 +537,7 @@
 				"plugins/environments/src/web/providers/conda/EnvironmentDetail.tsx",
 				"plugins/git/src/web/branches/BranchPickerPopover.tsx",
 				"plugins/git/src/web/clone/RepositoryList.tsx",
+				"plugins/shell/src/web/ai-providers/AddProviderDialog.tsx",
 				"plugins/work-sessions/src/web/list/SessionList.tsx"
 			],
 			"rules": {

@@ -27,7 +27,7 @@ function hostPlugin(activate: (sdk: PluginSdk) => void | Promise<void> = () => {
 			domainObjects: [{ id: "store", home: "main" }],
 		},
 		definitions: { extensionPoints: [Panel], domainObjects: [Store] },
-		entry: { activate },
+		entry: { register: activate },
 	});
 }
 
@@ -43,7 +43,7 @@ describe("createKernel — plugin runtime", () => {
 			registrations: [
 				testPlugin("acme.guest", {
 					manifest: { requires: { "acme.host/store": "required" } },
-					entry: { activate: (sdk) => void activated.push(sdk.pluginId) },
+					entry: { register: (sdk) => void activated.push(sdk.pluginId) },
 				}),
 				hostPlugin((sdk) => void activated.push(sdk.pluginId)),
 			],
@@ -63,7 +63,7 @@ describe("createKernel — plugin runtime", () => {
 			registrations: [
 				testPlugin("acme.needy", {
 					manifest: { requires: { "acme.gone/thing": "required" } },
-					entry: { activate },
+					entry: { register: activate },
 				}),
 			],
 		});
@@ -79,11 +79,11 @@ describe("createKernel — plugin runtime", () => {
 			process: "main",
 			registrations: [
 				hostPlugin((sdk) => {
-					sdk.domainObjects.provide(Store, { initialState: { count: 0 }, methods: {} });
+					sdk.domainObjects.provide(Store, () => ({ initialState: { count: 0 }, methods: {} }));
 					sdk.extensions.add(Panel, { id: "own", title: "Own" });
 					throw new Error("boom");
 				}),
-				testPlugin("acme.other", { entry: { activate: () => {} } }),
+				testPlugin("acme.other", { entry: { register: () => {} } }),
 			],
 		});
 
@@ -109,7 +109,7 @@ describe("createKernel — plugin runtime", () => {
 						contributes: { extensions: { "acme.host/panel": [{ id: "a", title: "A" }] } },
 					},
 					entry: {
-						activate: () => {
+						register: () => {
 							throw new Error("nope");
 						},
 					},
@@ -132,7 +132,7 @@ describe("createKernel — plugin runtime", () => {
 				}),
 				testPlugin("acme.guest", {
 					manifest: { requires: { "acme.host/store": "required" } },
-					entry: { activate },
+					entry: { register: activate },
 				}),
 			],
 		});
@@ -166,15 +166,14 @@ describe("createKernel — plugin runtime", () => {
 			process: "main",
 			registrations: [
 				hostPlugin((sdk) => {
-					sdk.domainObjects.provide(Store, { initialState: { count: 1 }, methods: {} });
+					sdk.domainObjects.provide(Store, () => ({ initialState: { count: 1 }, methods: {} }));
 					sdk.onDispose(() => void order.push("host disposed"));
 				}),
 				testPlugin("acme.guest", {
 					entry: {
-						activate: (sdk) => {
+						register: (sdk) => {
 							sdk.onDispose(() => void order.push("guest disposed"));
 						},
-						deactivate: () => void order.push("guest deactivate"),
 					},
 				}),
 			],
@@ -185,7 +184,7 @@ describe("createKernel — plugin runtime", () => {
 
 		await kernel.deactivate();
 
-		expect(order).toEqual(["guest deactivate", "guest disposed", "host disposed"]);
+		expect(order).toEqual(["guest disposed", "host disposed"]);
 		expect(kernel.pluginState("acme.host")).toBe("resolved");
 	});
 
@@ -199,7 +198,7 @@ describe("createKernel — plugin runtime", () => {
 		await kernel.deactivate();
 
 		expect(() =>
-			captured!.domainObjects.provide(Store, { initialState: { count: 0 }, methods: {} }),
+			captured!.domainObjects.provide(Store, () => ({ initialState: { count: 0 }, methods: {} })),
 		).toThrow(/not active/);
 	});
 
@@ -218,6 +217,26 @@ describe("createKernel — plugin runtime", () => {
 			"acme.host:resolved",
 		]);
 	});
+
+	it("never invokes main-process start or stop hooks in a renderer kernel", async () => {
+		const start = vi.fn();
+		const stop = vi.fn();
+		const kernel = createKernel({
+			process: "renderer",
+			windowId: "w1",
+			registrations: [
+				testPlugin("acme.web", {
+					entry: { register: () => {}, start, stop },
+				}),
+			],
+		});
+
+		await kernel.activate();
+		await kernel.deactivate();
+
+		expect(start).not.toHaveBeenCalled();
+		expect(stop).not.toHaveBeenCalled();
+	});
 });
 
 describe("createKernel — plugins behind a `when`", () => {
@@ -229,7 +248,7 @@ describe("createKernel — plugins behind a `when`", () => {
 			registration: testPlugin("acme.flags", {
 				manifest: { contextKeys: [{ id: "flag:*", scope: "global" }] },
 				entry: {
-					activate: (flagsSdk) => {
+					register: (flagsSdk) => {
 						sdk = flagsSdk;
 						for (const [flag, on] of Object.entries(initial)) sdk.context.set(`flag:${flag}`, on);
 					},
@@ -248,8 +267,10 @@ describe("createKernel — plugins behind a `when`", () => {
 				contributes: { extensions: { "acme.host/panel": [{ id: "beta", title: "Beta" }] } },
 			},
 			entry: {
-				activate: entry.activate ?? (() => {}),
-				...(entry.deactivate ? { deactivate: entry.deactivate } : {}),
+				register: (sdk) => {
+					entry.activate?.();
+					if (entry.deactivate) sdk.onDispose(entry.deactivate);
+				},
 			},
 		});
 	}
@@ -344,8 +365,10 @@ describe("createKernel — plugins behind a `when`", () => {
 				manifest: { when: { all: ["acme.flags/flag:beta"] }, ...manifest },
 				definitions,
 				entry: {
-					activate: () => void order.push(`start ${id}`),
-					deactivate: () => void order.push(`stop ${id}`),
+					register: (sdk) => {
+						order.push(`start ${id}`);
+						sdk.onDispose(() => void order.push(`stop ${id}`));
+					},
 				},
 			});
 		const kernel = createKernel({
@@ -389,7 +412,7 @@ describe("createKernel — plugins behind a `when`", () => {
 				testPlugin("acme.beta", {
 					manifest: { when: { all: ["acme.flags/flag:beta"] } },
 					entry: {
-						activate: () => new Promise<void>((resolve) => (finishActivation = resolve)),
+						register: () => new Promise<void>((resolve) => (finishActivation = resolve)),
 					},
 				}),
 			],
@@ -434,6 +457,37 @@ describe("createKernel — plugins behind a `when`", () => {
 			expect.objectContaining({ pluginId: "acme.beta", severity: "error" }),
 		);
 	});
+
+	it("does not leak when-subscriptions or activate later plugins if deactivate() runs mid-activate()", async () => {
+		let finishHost = () => {};
+		const hostDone = new Promise<void>((resolve) => {
+			finishHost = resolve;
+		});
+		const betaRegister = vi.fn();
+		const flags = flagsPlugin({ beta: false });
+		const kernel = createKernel({
+			process: "renderer",
+			windowId: "w1",
+			registrations: [
+				flags.registration,
+				hostPlugin(() => hostDone),
+				gatedPlugin({ activate: betaRegister }),
+			],
+		});
+
+		const activating = kernel.activate();
+		await vi.waitFor(() => expect(kernel.pluginState("acme.host")).toBe("activating"));
+
+		const deactivating = kernel.deactivate();
+		finishHost();
+		await Promise.all([activating, deactivating]);
+
+		kernel.contextKeys.set("acme.flags", "acme.flags/flag:beta", true);
+		await kernel.flush();
+
+		expect(betaRegister).not.toHaveBeenCalled();
+		expect(kernel.pluginState("acme.beta")).toBe("resolved");
+	});
 });
 
 describe("createKernel — window hydration", () => {
@@ -455,5 +509,16 @@ describe("createKernel — window hydration", () => {
 
 		await settled;
 		expect(activate).not.toHaveBeenCalled();
+	});
+
+	it("rejects async callbacks in sdk.onDispose at compile time", () => {
+		const check = (sdk: PluginSdk, maybeAsync: () => void | Promise<void>) => {
+			sdk.onDispose(() => undefined);
+			// @ts-expect-error async teardown belongs in plugin stop(), not onDispose()
+			sdk.onDispose(async () => undefined);
+			// @ts-expect-error union disposers that may return a Promise are also rejected
+			sdk.onDispose(maybeAsync);
+		};
+		expect(typeof check).toBe("function");
 	});
 });

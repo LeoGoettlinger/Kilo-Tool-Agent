@@ -9,6 +9,7 @@ import {
 	type ModelSelectionState as SelectionState,
 } from "./chat-selections";
 import {
+	AUTO_FREE_MODEL_ID,
 	modelRefToId,
 	pickDefaultModel,
 	toKiloModelRef,
@@ -55,6 +56,7 @@ const DEFAULT_SELECTION: SelectionState = {
 	name: undefined,
 	effort: undefined,
 	efforts: undefined,
+	effortByModel: {},
 	dirty: false,
 };
 
@@ -100,14 +102,26 @@ function normalizeEffort(effort: string | undefined): string | undefined {
 	return effort || undefined;
 }
 
-function rememberedEffort(
+function rememberModelEffort(
+	effortByModel: SelectionState["effortByModel"],
+	model: KiloModelRef | undefined,
+	effort: string | undefined,
+): SelectionState["effortByModel"] {
+	if (!model) return effortByModel;
+	const modelId = modelRefToId(model);
+	const remembered = normalizeEffort(effort);
+	if (effortByModel[modelId] === remembered) return effortByModel;
+	const next = { ...effortByModel };
+	if (remembered === undefined) delete next[modelId];
+	else next[modelId] = remembered;
+	return next;
+}
+
+function rememberedAgentEffort(
 	preferences: PersistedModelPreferences | undefined,
 	agent: string,
 	model: KiloModelRef,
 ): string | undefined {
-	if (sameModel(model, preferences?.preferred)) {
-		return preferences?.preferred?.variant || undefined;
-	}
 	return normalizeEffort(preferences?.variantSelections[variantKey(agent, model)]);
 }
 
@@ -123,7 +137,26 @@ function resolvePreference(
 	model: KiloModelRef | undefined,
 ): KiloModelRef | undefined {
 	if (catalog?.providerReady === false && model?.providerID === "kilo") return undefined;
+	// Kilo lists no models after starting with a refused sign-in: keep the chosen one
+	// rather than switch provider. While it still lists some, they say what it offers.
+	if (catalog?.kiloSignInExpired && model?.providerID === "kilo" && !listsKiloModels(catalog)) {
+		return modelRef(model);
+	}
 	return resolveCatalogModel(catalog, model);
+}
+
+const listsKiloModels = (catalog: KiloModelCatalog) =>
+	catalog.models.some((model) => model.providerID === "kilo");
+
+/** A Kilo model for a new chat while the sign-in is expired: never another provider's. */
+function expiredSignInDefault(catalog: KiloModelCatalog): KiloModelRef {
+	const recommended = catalog.defaults.kilo
+		? { providerID: "kilo", modelID: catalog.defaults.kilo }
+		: undefined;
+	const firstKilo = catalog.models.find((model) => model.providerID === "kilo");
+	if (!firstKilo) return recommended ?? { providerID: "kilo", modelID: AUTO_FREE_MODEL_ID };
+	const listed = resolveCatalogModel(catalog, recommended) ?? firstKilo;
+	return { providerID: listed.providerID, modelID: listed.modelID };
 }
 
 function automaticDefault(
@@ -131,6 +164,7 @@ function automaticDefault(
 	recentModels: readonly KiloModelRef[],
 ): KiloModelRef | undefined {
 	if (!catalog) return undefined;
+	if (catalog.kiloSignInExpired) return expiredSignInDefault(catalog);
 	if (catalog.providerReady === undefined) return pickDefaultModel(catalog);
 	if (catalog.providerReady === false) {
 		for (const recent of recentModels) {
@@ -164,7 +198,7 @@ function automaticDefault(
 		if (resolved) return resolved;
 	}
 	return (
-		resolveCatalogModel(catalog, { providerID: "kilo", modelID: "kilo-auto/free" }) ??
+		resolveCatalogModel(catalog, { providerID: "kilo", modelID: AUTO_FREE_MODEL_ID }) ??
 		pickDefaultModel(catalog)
 	);
 }
@@ -217,7 +251,7 @@ export function usePersistedModelSelection(
 	const defaultEffort = defaultModel
 		? sameModel(defaultModel, preferences?.preferred)
 			? normalizeEffort(preferences?.preferred?.variant)
-			: (rememberedEffort(preferences, agent, defaultModel) ??
+			: (rememberedAgentEffort(preferences, agent, defaultModel) ??
 				(sameModel(defaultModel, configuredModel) ? agentDefault?.effort : undefined))
 		: undefined;
 	const defaultSelection: SelectionState = defaultModel
@@ -258,14 +292,25 @@ export function usePersistedModelSelection(
 	const setModel = (next: KiloModelRef) => {
 		if (opensUnknownChat) return;
 		const entry = catalogEntry(catalog, next);
+		const nextEfforts = entry ? normalizeEfforts(entry.efforts) : selection.efforts;
+		const effortByModel = rememberModelEffort(
+			selection.effortByModel,
+			selection.modelOverride,
+			selection.effort,
+		);
+		const localEffort = effortByModel[modelRefToId(next)];
+		const preferredEffort = sameModel(next, preferences?.preferred)
+			? normalizeEffort(preferences?.preferred?.variant)
+			: undefined;
+		const agentEffort = rememberedAgentEffort(preferences, agent, next);
 		const nextEffort = entry
-			? (preserveEffort(selection.effort, normalizeEfforts(entry.efforts)) ??
-				rememberedEffort(preferences, agent, next))
-			: selection.effort;
+			? ([localEffort, preferredEffort, agentEffort].find((effort) =>
+					nextEfforts?.some(({ id }) => id === effort),
+				) ?? preserveEffort(selection.effort, nextEfforts))
+			: (localEffort ?? preferredEffort ?? agentEffort ?? selection.effort);
 		store.update((current) => {
 			const active = current[scope] ?? selection;
 			const nextName = entry?.name ?? active.name;
-			const nextEfforts = entry ? normalizeEfforts(entry.efforts) : active.efforts;
 			return {
 				...current,
 				[scope]: {
@@ -274,6 +319,7 @@ export function usePersistedModelSelection(
 					name: nextName,
 					effort: nextEffort,
 					efforts: nextEfforts,
+					effortByModel,
 					dirty: true,
 				},
 			};
@@ -284,8 +330,7 @@ export function usePersistedModelSelection(
 
 	const setEffort = (next: string) => {
 		if (opensUnknownChat) return;
-		const activeModel =
-			resolveCatalogModel(catalog, selection.modelOverride) ?? pickDefaultModel(catalog);
+		const activeModel = model;
 		store.update((current) => {
 			const active = current[scope] ?? selection;
 			if (activeModel) {
@@ -296,16 +341,22 @@ export function usePersistedModelSelection(
 					...current,
 					[scope]: {
 						...active,
+						modelOverride: activeModel,
 						effort: next,
 						name: nextName,
 						efforts: nextEfforts,
+						effortByModel: sameModel(activeModel, active.modelOverride)
+							? active.effortByModel
+							: rememberModelEffort(active.effortByModel, active.modelOverride, active.effort),
 						dirty: true,
 					},
 				};
 			}
 			return { ...current, [scope]: { ...active, effort: next, dirty: true } };
 		});
-		if (threadId === undefined && agent && activeModel) onRemember?.(agent, activeModel, next);
+		if (threadId === undefined && agent && validatedModel) {
+			onRemember?.(agent, validatedModel, next);
+		}
 	};
 	const hydrateThreadModel = (
 		id: string,
@@ -327,6 +378,11 @@ export function usePersistedModelSelection(
 					name: undefined,
 					effort: next.effort,
 					efforts: undefined,
+					effortByModel: rememberModelEffort(
+						existing?.effortByModel ?? DEFAULT_SELECTION.effortByModel,
+						next.model,
+						next.effort,
+					),
 					dirty: false,
 				},
 			};

@@ -349,6 +349,19 @@ describe("GitService pull request snapshot", () => {
 			expect(snapshot.pullRequest?.number).toBe(number);
 		});
 
+		it("reads when it closed and merged, dropping times GitHub leaves unset", async () => {
+			mockMergedByName({ closedAt: "2026-09-22T00:00:00Z", mergedAt: "0001-01-01T00:00:00Z" });
+
+			const snapshot = await snapshotService({
+				ancestry: [`${PR_HEAD}..HEAD`],
+			}).pullRequestSnapshot("/repo");
+
+			expect(snapshot.pullRequest).toMatchObject({
+				closedAt: "2026-09-22T00:00:00Z",
+				mergedAt: null,
+			});
+		});
+
 		it("treats a head that is not an object name as unknown instead of passing it to git", async () => {
 			mockMergedByName({ headRefOid: "--output=/tmp/x" });
 

@@ -24,7 +24,7 @@ function deferred() {
 
 function localSource(implementation: ModelSourceImplementation) {
 	const web: PluginEntry = {
-		activate(sdk) {
+		register(sdk) {
 			sdk.extensions.implement(ModelSource, "local", implementation);
 		},
 	};

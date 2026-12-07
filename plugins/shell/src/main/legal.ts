@@ -16,11 +16,11 @@ export interface LegalResources {
 
 /** `kilo.shell/legal` over the app's resources. */
 export function provideLegal(sdk: PluginSdk, resources: LegalResources): void {
-	sdk.domainObjects.provide(Legal, {
+	sdk.domainObjects.provide(Legal, () => ({
 		initialState: {},
 		methods: {
 			locate: ({ document }) => resources.locate(LEGAL_DOCUMENT_FILES[document]),
 			read: ({ document }) => resources.read(LEGAL_DOCUMENT_FILES[document]),
 		},
-	});
+	}));
 }

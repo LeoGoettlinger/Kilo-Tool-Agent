@@ -1,0 +1,95 @@
+name: Publish non-macOS packages with STS
+
+on:
+  workflow_call:
+    outputs:
+      windows:
+        value: ${{ jobs.publish.outputs.windows }}
+      windows_arm64:
+        value: ${{ jobs.publish.outputs.windows_arm64 }}
+      linux:
+        value: ${{ jobs.publish.outputs.linux }}
+      linux_arm64:
+        value: ${{ jobs.publish.outputs.linux_arm64 }}
+    inputs:
+      release_track:
+        type: string
+        required: true
+      release_version:
+        type: string
+      preview_build_time:
+        type: string
+      generate_sbom:
+        type: boolean
+        required: true
+      fail_fast:
+        type: boolean
+        required: true
+
+jobs:
+  publish:
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.timeout_minutes }}
+    environment: ${{ inputs.release_track == 'stable' && 'production' || 'preview' }}
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      windows: ${{ matrix.target == 'windows' && steps.packages.outputs.pin || '' }}
+      windows_arm64: ${{ matrix.target == 'windows-arm64' && steps.packages.outputs.pin || '' }}
+      linux: ${{ matrix.target == 'linux' && steps.packages.outputs.pin || '' }}
+      linux_arm64: ${{ matrix.target == 'linux-arm64' && steps.packages.outputs.pin || '' }}
+    strategy:
+      fail-fast: ${{ inputs.fail_fast }}
+      matrix:
+        include:
+          - target: windows
+            runner: blacksmith-8vcpu-windows-2025
+            timeout_minutes: 60
+          - target: windows-arm64
+            runner: windows-11-vs2026-arm
+            timeout_minutes: 90
+          - target: linux
+            runner: blacksmith-4vcpu-ubuntu-2404
+            timeout_minutes: 60
+          - target: linux-arm64
+            runner: blacksmith-4vcpu-ubuntu-2404-arm
+            timeout_minutes: 60
+    env:
+      RELEASE_TRACK: ${{ inputs.release_track }}
+      RELEASE_VERSION: ${{ inputs.release_version }}
+      PREVIEW_BUILD_TIME: ${{ inputs.preview_build_time }}
+      UPDATE_PUBLISH_URL: ${{ vars.UPDATE_PUBLISH_URL }}
+      UPDATE_PUBLISH_URL_PREVIEW: ${{ vars.UPDATE_PUBLISH_URL_PREVIEW }}
+      UPDATE_PUBLISH_URL_STABLE: ${{ vars.UPDATE_PUBLISH_URL_STABLE }}
+      UPDATE_S3_BUCKET: ${{ vars.UPDATE_S3_BUCKET }}
+      SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+      VITE_SENTRY_DSN: ${{ vars.VITE_SENTRY_DSN }}
+      VITE_BRIDGE_SENTRY_DSN: ${{ vars.VITE_BRIDGE_SENTRY_DSN }}
+      VITE_LAUNCHDARKLY_CLIENT_SIDE_ID: ${{ vars.VITE_LAUNCHDARKLY_CLIENT_SIDE_ID }}
+      VITE_POSTHOG_KEY: ${{ vars.VITE_POSTHOG_KEY }}
+      AZURE_KEY_VAULT_URI: ${{ vars.AZURE_KEY_VAULT_URI }}
+      AZURE_CERT_NAME: ${{ vars.AZURE_CERT_NAME }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-sts-packaging
+        with:
+          release: "true"
+      - name: Setup Windows code signing
+        if: startsWith(matrix.target, 'windows')
+        uses: ./.github/actions/setup-windows-codesign
+        with:
+          client_id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant_id: ${{ vars.AZURE_TENANT_ID }}
+          subscription_id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          key_vault_uri: ${{ vars.AZURE_KEY_VAULT_URI }}
+          cert_name: ${{ vars.AZURE_CERT_NAME }}
+      - uses: ./.github/actions/publish-with-sts
+        id: packages
+        with:
+          workload: ${{ inputs.release_track == 'stable' && 'ci-kilo-desktop-sentry-production' || 'ci-kilo-desktop-sentry-preview' }}
+          target: ${{ matrix.target }}
+          generate-sbom: ${{ inputs.generate_sbom }}

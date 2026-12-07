@@ -17,11 +17,17 @@ import {
 
 import type { ToolCategory } from "../../contracts";
 import {
+	resolveToolCallStatus,
+	type VisibleInteractionPrompts,
+} from "../interactions/pending-interactions";
+import {
 	basename,
+	getBackgroundProcessLabel,
 	getCommandSummary,
 	getPatchInfo,
 	isCancelledToolStatus,
 	isTaskErrorOutput,
+	isTerminalToolError,
 	parseBashResult,
 	resultText,
 	str,
@@ -185,6 +191,7 @@ export type ActivityPart = {
 	toolCallId?: string | undefined;
 	args?: unknown;
 	result?: unknown;
+	isError?: boolean | undefined;
 	status?: { type: string } | undefined;
 };
 
@@ -247,6 +254,7 @@ export type ActivitySegment = {
 const buildActivitySegments = (
 	parts: readonly ActivityPart[],
 	indices: readonly number[],
+	interactions?: VisibleInteractionPrompts | null,
 ): ActivitySegment[] => {
 	const segments: ActivitySegment[] = [];
 	for (const index of indices) {
@@ -254,8 +262,9 @@ const buildActivitySegments = (
 		if (!part) continue;
 		const kind = getActivityKind(part);
 		if (!kind) continue;
-		const running = part.status?.type === "running";
-		const requiresAction = part.status?.type === "requires-action";
+		const status = resolveToolCallStatus(part.status, part.toolCallId, interactions ?? null);
+		const running = status?.type === "running";
+		const requiresAction = status?.type === "requires-action";
 		const last = segments[segments.length - 1];
 		if (last && last.kind === kind) {
 			last.indices.push(index);
@@ -282,6 +291,9 @@ export type KindStats = {
 	question?: string | undefined;
 	/** Description or abbreviated command for a single terminal tool call. */
 	commandSummary?: string | undefined;
+	/** Live/done labels for a single terminal tool call with action-specific verbs (e.g. background_process). */
+	terminalLiveLabel?: string | undefined;
+	terminalDoneLabel?: string | undefined;
 	/** Skill id for a skill subgroup that loaded exactly one skill. */
 	skill?: string | undefined;
 	/** Short task description (or agent type) for a single subagent call. */
@@ -360,10 +372,12 @@ const KIND_META: Record<Exclude<ActivityKind, McpActivityKind>, KindMeta> = {
 	terminal: {
 		icon: TerminalIcon,
 		label: "Terminal",
-		liveLabel: ({ count, commandSummary }) =>
-			commandSummary ? `Running ${commandSummary}` : `Running ${plural(count, "command")}`,
-		doneLabel: ({ count, commandSummary }) =>
-			commandSummary ? `Ran ${commandSummary}` : `Ran ${plural(count, "command")}`,
+		liveLabel: ({ count, commandSummary, terminalLiveLabel }) =>
+			terminalLiveLabel ??
+			(commandSummary ? `Running ${commandSummary}` : `Running ${plural(count, "command")}`),
+		doneLabel: ({ count, commandSummary, terminalDoneLabel }) =>
+			terminalDoneLabel ??
+			(commandSummary ? `Ran ${commandSummary}` : `Ran ${plural(count, "command")}`),
 		circleClassName:
 			"border-zinc-600/40 bg-zinc-100 text-zinc-600 dark:border-zinc-400/40 dark:bg-zinc-950 dark:text-zinc-400",
 	},
@@ -479,11 +493,12 @@ const sentenceCaseToolName = (name: string): string => {
 
 /** User-facing tool label: MCP server prefix stripped, then a display name. */
 export const formatToolDisplayName = (toolName: string): string => {
-	const boardLabel = {
+	const builtinLabel = {
 		board_read: "Read agent messages",
 		board_post: "Message agents",
+		background_process: "Background process",
 	}[toolName.toLowerCase()];
-	if (boardLabel) return boardLabel;
+	if (builtinLabel) return builtinLabel;
 	const server = getMcpServerFromToolName(toolName);
 	const localName = getMcpToolLocalName(toolName);
 	if (!server || !localName) return toolName;
@@ -626,9 +641,17 @@ export const getSegmentStats = (
 			if (question) break;
 		}
 	}
-	const commandSummary =
+	const soloTerminalPart =
 		segment.kind === "terminal" && segment.indices.length === 1
-			? getCommandSummary(parts[segment.indices[0]!]?.args as Record<string, unknown> | undefined)
+			? parts[segment.indices[0]!]
+			: undefined;
+	const soloBackgroundProcessLabel =
+		soloTerminalPart?.toolName?.toLowerCase() === "background_process"
+			? getBackgroundProcessLabel(soloTerminalPart.args as Record<string, unknown> | undefined)
+			: undefined;
+	const commandSummary =
+		soloTerminalPart && !soloBackgroundProcessLabel
+			? getCommandSummary(soloTerminalPart.args as Record<string, unknown> | undefined)
 			: undefined;
 	const skills =
 		segment.kind === "skill" ? uniqueSkillNames(parts, segment.indices) : ([] as string[]);
@@ -644,6 +667,12 @@ export const getSegmentStats = (
 		file: files.length === 1 ? basename(files[0]!) : undefined,
 		question,
 		commandSummary: commandSummary || undefined,
+		terminalLiveLabel: soloBackgroundProcessLabel
+			? `${soloBackgroundProcessLabel.liveVerb} ${soloBackgroundProcessLabel.object}`
+			: undefined,
+		terminalDoneLabel: soloBackgroundProcessLabel
+			? `${soloBackgroundProcessLabel.doneVerb} ${soloBackgroundProcessLabel.object}`
+			: undefined,
 		skill: skills.length === 1 ? skills[0] : undefined,
 		task: tasks.length === 1 ? tasks[0] : undefined,
 		tool: toolName ? formatToolDisplayName(toolName) : undefined,
@@ -661,15 +690,23 @@ export const soloRowHidesItself = (kind: ActivityKind, part: ActivityPart | unde
 	if (!part) return false;
 	if (kind === "terminal") {
 		if (isCancelledToolStatus(part.status)) return false;
-		const running = part.status?.type === "running";
 		const parsed = parseBashResult(part.result);
-		if (!running && (parsed.exitCode ?? 0) !== 0) return false;
+		if (
+			isTerminalToolError({
+				status: part.status,
+				exitCode: parsed.exitCode,
+				isError: part.isError,
+			})
+		) {
+			return false;
+		}
 		return !(parsed.stdout || parsed.stderr);
 	}
 	if (kind === "subagent") {
 		const raw = resultText(part.result);
 		if (isTaskErrorOutput(raw)) return false;
-		return !(part.status?.type !== "running" && unwrapTaskOutput(raw).length > 0);
+		const running = part.status?.type === "running" || part.status?.type === "requires-action";
+		return !(!running && unwrapTaskOutput(raw).length > 0);
 	}
 	return false;
 };
@@ -698,8 +735,9 @@ export type ActivitySummary = {
 export const summarizeActivity = (
 	parts: readonly ActivityPart[],
 	indices: readonly number[],
+	interactions?: VisibleInteractionPrompts | null,
 ): ActivitySummary => {
-	const segments = buildActivitySegments(parts, indices);
+	const segments = buildActivitySegments(parts, indices, interactions);
 	const toolCount = segments.reduce(
 		(n, segment) => (segment.kind === "thinking" ? n : n + segment.indices.length),
 		0,

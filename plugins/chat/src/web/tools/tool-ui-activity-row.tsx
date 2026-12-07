@@ -8,6 +8,7 @@ import {
 } from "@kilo-desktop/ui/components/collapsible";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
+import { useResolvedToolCallStatus } from "../interactions/PendingInteractionsContext";
 import {
 	useActivitySubgroup,
 	useKeepActivitySubgroupOpen,
@@ -35,8 +36,9 @@ export const VerbObjectLabel = ({
 	shimmerVerb?: boolean;
 }) => {
 	const isRunning = status?.type === "running";
+	const isInFlight = isRunning || status?.type === "requires-action";
 	const isCancelled = isCancelledToolStatus(status);
-	const verb = isRunning ? liveVerb : doneVerb;
+	const verb = isInFlight ? liveVerb : doneVerb;
 
 	return (
 		<span
@@ -46,10 +48,7 @@ export const VerbObjectLabel = ({
 			)}
 		>
 			{shimmerVerb && isRunning ? (
-				<span className="relative shrink-0">
-					<span className="invisible">{verb}</span>
-					<span className="shimmer shimmer-color-foreground absolute inset-0">{verb}</span>
-				</span>
+				<span className="shimmer shimmer-color-foreground shrink-0">{verb}</span>
 			) : (
 				verb
 			)}
@@ -65,6 +64,7 @@ export const SoloAwareLabelRow = ({
 	doneVerb,
 	object,
 	status,
+	toolCallId,
 	trailing,
 }: {
 	kind: ActivitySubgroupContextValue["kind"];
@@ -72,15 +72,22 @@ export const SoloAwareLabelRow = ({
 	doneVerb: string;
 	object?: string | undefined;
 	status?: ToolCallStatusLike;
+	toolCallId?: string | undefined;
 	trailing?: ReactNode;
 }) => {
+	const effectiveStatus = useResolvedToolCallStatus(status, toolCallId);
 	const solo = useSoloInSubgroup(kind);
 	if (solo) return null;
 
 	return (
 		<div className="text-muted-foreground flex items-center gap-2 py-0.5 text-sm">
-			<ToolStatusIcon status={status} />
-			<VerbObjectLabel liveVerb={liveVerb} doneVerb={doneVerb} object={object} status={status} />
+			<ToolStatusIcon status={effectiveStatus} />
+			<VerbObjectLabel
+				liveVerb={liveVerb}
+				doneVerb={doneVerb}
+				object={object}
+				status={effectiveStatus}
+			/>
 			{trailing}
 		</div>
 	);
@@ -164,6 +171,7 @@ export const SoloAwareExpandableRow = ({
 	disclosureId,
 	forceRow = false,
 	hideSoloWithoutDetail = false,
+	toolCallId,
 }: {
 	kind: ActivitySubgroupContextValue["kind"];
 	liveVerb: string;
@@ -179,7 +187,10 @@ export const SoloAwareExpandableRow = ({
 	forceRow?: boolean;
 	/** Hide a redundant solo label when the subgroup header already describes it. */
 	hideSoloWithoutDetail?: boolean;
+	/** Tool call id used to match visible pending prompts against this row. */
+	toolCallId?: string | undefined;
 }) => {
+	const effectiveStatus = useResolvedToolCallStatus(status, toolCallId ?? disclosureId);
 	const [persistedOpen, setPersistedOpen] = useManualDisclosure(`tool:${disclosureId}`);
 	const keepActivitySubgroupOpen = useKeepActivitySubgroupOpen();
 	const [localOpen, setLocalOpen] = useState(false);
@@ -194,7 +205,12 @@ export const SoloAwareExpandableRow = ({
 	const solo = useSoloInSubgroup(kind) && !forceRow;
 
 	const label = (
-		<VerbObjectLabel liveVerb={liveVerb} doneVerb={doneVerb} object={object} status={status} />
+		<VerbObjectLabel
+			liveVerb={liveVerb}
+			doneVerb={doneVerb}
+			object={object}
+			status={effectiveStatus}
+		/>
 	);
 
 	if (solo) {
@@ -202,13 +218,17 @@ export const SoloAwareExpandableRow = ({
 			if (hideSoloWithoutDetail) return null;
 			return (
 				<div className="text-muted-foreground flex items-center gap-2 py-0.5 text-sm">
-					<ToolStatusIcon status={status} completeIcon={completeIcon} />
+					<ToolStatusIcon status={effectiveStatus} completeIcon={completeIcon} />
 					{label}
 					{trailing}
 				</div>
 			);
 		}
-		return <div className={cn("py-0.5", status?.type === "running" && "opacity-90")}>{detail}</div>;
+		return (
+			<div className={cn("py-0.5", effectiveStatus?.type === "running" && "opacity-90")}>
+				{detail}
+			</div>
+		);
 	}
 
 	return (
@@ -218,7 +238,7 @@ export const SoloAwareExpandableRow = ({
 				className="group text-muted-foreground hover:text-foreground flex w-full items-center gap-2 py-0.5 text-sm transition-colors"
 			>
 				<ToolStatusIcon
-					status={status}
+					status={effectiveStatus}
 					completeIcon={completeIcon ?? <CheckIcon className="size-3 shrink-0" />}
 				/>
 				{label}

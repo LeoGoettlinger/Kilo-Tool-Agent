@@ -150,9 +150,12 @@ export function useContextKey(key: string): boolean {
 	return useSubscription(subscribe, read, Object.is);
 }
 
-function sdkOrNull(kernel: RendererKernel, pluginId: string): PluginSdk | null {
+function contributionSdkOrNull(
+	kernel: RendererKernel,
+	contribution: Contribution,
+): PluginSdk | null {
 	try {
-		return kernel.sdkFor(pluginId);
+		return kernel.sdkForContribution(contribution);
 	} catch {
 		return null;
 	}
@@ -200,7 +203,7 @@ export function RenderContribution<TProps extends object>({
 			? select(contribution.implementation as never)
 			: contribution.implementation
 	) as ComponentType<TProps> | undefined;
-	const sdk = sdkOrNull(kernel, contribution.pluginId);
+	const sdk = contributionSdkOrNull(kernel, contribution);
 	if (!ContributedComponent || !sdk) return null;
 	return (
 		<ContributionBoundary

@@ -1,3 +1,5 @@
+import path from "node:path";
+
 import { clipboard, shell, type Clipboard, type Shell } from "electron";
 
 const SAFE_EXTERNAL_PROTOCOLS = new Set(["http:", "https:"]);
@@ -37,6 +39,17 @@ export class ElectronShell {
 		if (!filePath || /[\r\n]/.test(filePath)) return false;
 		try {
 			this.electronShell.showItemInFolder(filePath);
+			return true;
+		} catch {
+			return false;
+		}
+	}
+
+	/** Moves a file or folder to the OS trash; false when the path was refused or the OS failed. */
+	async trashItem(filePath: string): Promise<boolean> {
+		if (!path.isAbsolute(filePath) || /[\r\n]/.test(filePath)) return false;
+		try {
+			await this.electronShell.trashItem(filePath);
 			return true;
 		} catch {
 			return false;

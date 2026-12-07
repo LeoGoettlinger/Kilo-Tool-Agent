@@ -53,6 +53,10 @@ function createFakeViewer(
 		clearSelectedLines: () => {},
 		getEditor: () => undefined,
 		getInstance: () => undefined,
+		openSearch: () => {},
+		closeSearch: () => {},
+		isSearchOpen: () => false,
+		navigateSearch: () => {},
 	};
 }
 

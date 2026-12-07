@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { DomainObjectHandle } from "@kilo-desktop/kernel";
 import type { KiloServer, ServerConnection } from "@kilo-desktop/plugin-core/contracts";
@@ -14,6 +14,7 @@ const connection = (password: string): ServerConnection => ({
 	password,
 	version: "1",
 	globalDirectory: "/kilo",
+	gatewayOrigin: "https://api.kilo.ai",
 });
 
 function fakeServer() {
@@ -84,6 +85,70 @@ describe("ChatServices.connection", () => {
 		expect(first.listeners.size).toBe(0);
 		services.dispose();
 		expect(second.listeners.size).toBe(0);
+	});
+});
+
+describe("ChatServices.events", () => {
+	const frame = (type: string, properties: unknown = {}) =>
+		`data: ${JSON.stringify({ directory: "/w", payload: { type, properties } })}\n\n`;
+
+	/** One SSE response per connect; the last stays open. `cancelled` settles when a reader gives one up. */
+	function serveConnections(...connections: readonly (readonly string[])[]) {
+		let resolveCancelled!: () => void;
+		const cancelled = new Promise<void>((resolve) => {
+			resolveCancelled = resolve;
+		});
+		const fetch = vi.fn(async () => {
+			const chunks = connections[fetch.mock.calls.length - 1] ?? [];
+			const last = fetch.mock.calls.length === connections.length;
+			const encoder = new TextEncoder();
+			let next = 0;
+			const body = new ReadableStream<Uint8Array>({
+				pull(controller) {
+					if (next < chunks.length) controller.enqueue(encoder.encode(chunks[next++]));
+					else if (!last) controller.close();
+					else return new Promise<void>(() => undefined);
+				},
+				cancel: () => resolveCancelled(),
+			});
+			return new Response(body, { headers: { "Content-Type": "text/event-stream" } });
+		});
+		vi.stubGlobal("fetch", fetch);
+		return { fetch, cancelled };
+	}
+
+	afterEach(() => {
+		vi.useRealTimers();
+		vi.unstubAllGlobals();
+	});
+
+	it("reconnects and resyncs every thread after an event too large to read", async () => {
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		const runaway = `data: "${"z".repeat(33 * 1024 * 1024)}"\n\n`;
+		const { fetch, cancelled } = serveConnections(
+			[frame("server.connected"), ...runaway.match(/[\s\S]{1,1048576}/g)!],
+			[frame("server.connected"), frame("session.idle", { sessionID: "ses_1" })],
+		);
+		const services = new ChatServices(() => fakeServer().handle);
+		const seen: string[] = [];
+		services.events().subscribe((event) => seen.push(event.type));
+
+		// The SDK gives up the oversized frame's connection; the source waits its reconnect delay.
+		await cancelled;
+		await vi.advanceTimersByTimeAsync(1_000);
+
+		await vi.waitFor(() => expect(seen).toContain("session.idle"));
+		expect(fetch).toHaveBeenCalledTimes(2);
+		expect(seen).toEqual([
+			"server.connected",
+			"stream.reconnected",
+			// The oversized frame ended the first connection; the second one resyncs threads.
+			"stream.reconnected",
+			"server.connected",
+			"stream.reconnected",
+			"session.idle",
+		]);
+		services.dispose();
 	});
 });
 

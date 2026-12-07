@@ -32,8 +32,8 @@ export const watchedFolderSchema = z.object({
 export type WatchedFolder = z.output<typeof watchedFolderSchema>;
 
 /**
- * File changes in workspace folders: what is being watched (by the
- * `file-watcher` service), and changes as they happen.
+ * Workspace file watching: which workspace folders are watched (updated by
+ * kilo.work-sessions' file watcher), and changes as they happen.
  */
 export const FileWatcher = defineDomainObject({
 	id: "kilo.work-sessions/file-watcher",

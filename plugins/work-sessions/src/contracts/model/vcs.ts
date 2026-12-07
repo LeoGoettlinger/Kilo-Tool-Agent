@@ -121,6 +121,11 @@ export interface VcsImplementation {
 	hasCopyWork(input: {
 		readonly directory: string;
 		readonly baseBranch?: string;
+		/**
+		 * When true, fail closed (reject or return `true`) if the repository cannot
+		 * be inspected. Use before destructive actions such as deleting a session.
+		 */
+		readonly strict?: boolean;
 	}): Promise<boolean>;
 	/** Whether `branch` carries the contribution's ownership marker (removed with its copy). */
 	isManagedBranch(branch: string): boolean;

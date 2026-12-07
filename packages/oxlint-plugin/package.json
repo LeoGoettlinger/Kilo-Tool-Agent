@@ -15,10 +15,10 @@
 		"coverage": "vitest run --coverage"
 	},
 	"devDependencies": {
-		"@oxlint/plugins": "^1.93.0",
-		"@types/node": "^26.0.0",
+		"@oxlint/plugins": "^1.96.0",
+		"@types/node": "^26.6.11",
 		"@vitest/coverage-v8": "catalog:",
-		"oxlint": "^1.93.0",
+		"oxlint": "^1.96.0",
 		"typescript": "catalog:",
 		"vitest": "catalog:"
 	}

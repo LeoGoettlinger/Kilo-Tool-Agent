@@ -73,19 +73,19 @@ async function boot() {
 			manifest: guest.manifest,
 			definitions: guest.definitions,
 			main: {
-				activate: (sdk) => {
+				register: (sdk) => {
 					let total = 0;
-					sdk.domainObjects.provide(Counter, {
+					sdk.domainObjects.provide(Counter, () => ({
 						initialState: {},
 						methods: {
 							add: ({ by }) => (total += by),
 							caller: (_input, caller) => `${caller.pluginId} (${caller.process})`,
 						},
-					});
+					}));
 				},
 			},
 			web: {
-				activate: (sdk) => {
+				register: (sdk) => {
 					sdk.extensions.implement(Badge, "first", WhoAmI);
 					sdk.extensions.implement(Badge, "second", WhoAmI);
 					sdk.extensions.implement(Panel, "panel", {

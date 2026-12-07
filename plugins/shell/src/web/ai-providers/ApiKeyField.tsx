@@ -12,6 +12,8 @@ export function ApiKeyField({
 	id,
 	value,
 	invalid,
+	disabled,
+	autoFocus,
 	qaId,
 	placeholder,
 	onChange,
@@ -19,8 +21,10 @@ export function ApiKeyField({
 	id: string;
 	value: string;
 	invalid?: boolean;
+	disabled?: boolean;
+	autoFocus?: boolean;
 	qaId: string;
-	placeholder?: string;
+	placeholder?: string | undefined;
 	onChange(value: string): void;
 }) {
 	const [visible, setVisible] = useState(false);
@@ -30,6 +34,8 @@ export function ApiKeyField({
 				id={id}
 				type={visible ? "text" : "password"}
 				autoComplete="off"
+				autoFocus={autoFocus}
+				disabled={disabled}
 				aria-invalid={invalid || undefined}
 				value={value}
 				placeholder={placeholder}
@@ -39,6 +45,7 @@ export function ApiKeyField({
 			<InputGroupAddon align="inline-end">
 				<InputGroupButton
 					size="icon-xs"
+					disabled={disabled}
 					aria-label={visible ? "Hide API key" : "Show API key"}
 					aria-pressed={visible}
 					data-qa-id={`${qaId}-visibility`}

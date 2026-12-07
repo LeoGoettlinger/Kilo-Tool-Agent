@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
 	fileMentionFormatter,
+	fileMentionId,
 	fileMentionItems,
 	workspaceFileMentionItems,
 } from "./file-mention.js";
@@ -93,5 +94,23 @@ describe("file mentions", () => {
 			{ kind: "mention", type: "file", id: "a.tsx", label: "a.tsx" },
 			{ kind: "mention", type: "file", id: "b.tsx", label: "b.tsx" },
 		]);
+	});
+});
+
+describe("fileMentionId", () => {
+	const app = { path: "/projects/app", isPrimary: true };
+	const docs = { path: "/projects/docs", isPrimary: false };
+
+	it("names a file by its path inside a single folder, as the mention menu does", () => {
+		expect(fileMentionId("/projects/app/src/a.ts", [app])).toBe("src/a.ts");
+	});
+
+	it("names a file by its absolute path when the work session has several folders", () => {
+		expect(fileMentionId("/projects/docs/guide.md", [app, docs])).toBe("/projects/docs/guide.md");
+	});
+
+	it("ends a folder's id in a slash", () => {
+		expect(fileMentionId("/projects/app/src", [app], true)).toBe("src/");
+		expect(fileMentionId("C:\\work\\lib", [], true)).toBe("C:/work/lib/");
 	});
 });

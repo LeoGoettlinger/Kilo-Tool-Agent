@@ -13,6 +13,23 @@ const nothing = z.undefined();
 /** The AI provider of Kilo's own gateway. */
 export const KILO_AI_PROVIDER_ID = "kilo";
 
+/**
+ * Recommended AI providers offered first in Add AI Provider (in this order) and
+ * kept reconnectable in `kilo.core/models` when Kilo's `provider.list` omits them.
+ */
+export const POPULAR_AI_PROVIDERS = [
+	{ id: "amazon-bedrock", name: "Amazon Bedrock" },
+	{ id: "anthropic", name: "Anthropic" },
+	{ id: "openai", name: "OpenAI" },
+	{ id: "google", name: "Google" },
+	{ id: "openrouter", name: "OpenRouter" },
+	{ id: "vercel", name: "Vercel" },
+] as const;
+
+export const POPULAR_AI_PROVIDER_IDS: readonly string[] = POPULAR_AI_PROVIDERS.map(
+	(provider) => provider.id,
+);
+
 export const aiProviderIdSchema = z.string().regex(/^[a-z0-9][a-z0-9._-]*$/);
 
 /** One model of one AI provider, the shape every plugin passes around. */
@@ -33,23 +50,81 @@ export const Model = defineObjectType({
 	description: "A model of an AI provider, keyed `<aiProviderId>/<modelId>`.",
 });
 
-export const AI_PROVIDER_SOURCES = ["kilo", "env", "api", "config", "custom", "plugin"] as const;
+export const AI_PROVIDER_SOURCES = [
+	"kilo",
+	"env",
+	"api",
+	"oauth",
+	"config",
+	"custom",
+	"plugin",
+] as const;
+
+export const aiProviderAuthPromptConditionSchema = z.object({
+	key: z.string().min(1),
+	op: z.enum(["eq", "neq"]),
+	value: z.string(),
+});
+
+export const aiProviderAuthPromptSchema = z.discriminatedUnion("type", [
+	z.object({
+		type: z.literal("text"),
+		key: z.string().min(1),
+		message: z.string(),
+		placeholder: z.string().optional(),
+		when: aiProviderAuthPromptConditionSchema.optional(),
+	}),
+	z.object({
+		type: z.literal("select"),
+		key: z.string().min(1),
+		message: z.string(),
+		options: z.array(
+			z.object({
+				label: z.string(),
+				value: z.string(),
+				hint: z.string().optional(),
+			}),
+		),
+		when: aiProviderAuthPromptConditionSchema.optional(),
+	}),
+]);
+export type AiProviderAuthPrompt = z.output<typeof aiProviderAuthPromptSchema>;
+
+export const aiProviderAuthMethodSchema = z.object({
+	type: z.enum(["oauth", "api"]),
+	label: z.string(),
+	prompts: z.array(aiProviderAuthPromptSchema).optional(),
+});
+export type AiProviderAuthMethod = z.output<typeof aiProviderAuthMethodSchema>;
+
+export const aiProviderOAuthAuthorizationSchema = z.object({
+	url: z.string(),
+	method: z.enum(["auto", "code"]),
+	instructions: z.string(),
+});
+export type AiProviderOAuthAuthorization = z.output<typeof aiProviderOAuthAuthorizationSchema>;
 
 export const aiProviderSchema = z.object({
 	id: z.string(),
 	name: z.string(),
+	/** Optional short description from the provider catalog. */
+	description: z.string().optional(),
+	/** Catalog ranking hint (lower first), when provided. */
+	priority: z.number().optional(),
 	/** Usable now: signed in, keyed, or configured. */
 	connected: z.boolean(),
 	/**
 	 * Where it comes from: Kilo's gateway, an environment variable, a stored
-	 * API key, Kilo's config, a custom (OpenAI-compatible) provider the user
-	 * added, or a plugin's `kilo.core/ai-provider` contribution.
+	 * API key, an OAuth sign-in, Kilo's config, a custom (OpenAI-compatible)
+	 * provider the user added, or a plugin's `kilo.core/ai-provider` contribution.
 	 */
 	source: z.enum(AI_PROVIDER_SOURCES).optional(),
 	/** Environment variables that configure it. */
 	env: z.array(z.string()),
 	/** The user can disconnect it from the app (it isn't environment-sourced or plugin-managed). */
 	canDisconnect: z.boolean(),
+	/** Authentication methods reported by Kilo for this provider; omitted when default API key only. */
+	authMethods: z.array(aiProviderAuthMethodSchema).optional(),
 });
 export type AiProvider = z.output<typeof aiProviderSchema>;
 
@@ -196,12 +271,36 @@ export const Models = defineDomainObject({
 		recordRecent: method(modelRefSchema, nothing),
 		setFavorite: method(modelRefSchema.extend({ favorite: z.boolean() }), nothing),
 		setAutoFreeModels: method(z.object({ enabled: z.boolean() }), nothing),
-		/** Stores an API key for an AI provider in Kilo. */
+		/** Stores an API key (and optional provider metadata) for an AI provider in Kilo. */
 		connectAiProvider: method(
-			z.object({ aiProviderId: aiProviderIdSchema, apiKey: z.string().trim().min(1) }),
+			z.object({
+				aiProviderId: aiProviderIdSchema,
+				apiKey: z.string().trim().min(1),
+				metadata: z.record(z.string(), z.string()).optional(),
+			}),
 			nothing,
 		),
-		/** Removes its stored key, and the provider itself when it is a custom one. */
+		/** Starts an OAuth authorization flow for a provider's declared auth method. */
+		authorizeAiProviderOAuth: method(
+			z.object({
+				aiProviderId: aiProviderIdSchema,
+				method: z.number().int().min(0),
+				inputs: z.record(z.string(), z.string()).optional(),
+			}),
+			aiProviderOAuthAuthorizationSchema,
+		),
+		/** Completes an in-flight OAuth flow for a provider and refreshes the catalog. */
+		completeAiProviderOAuth: method(
+			z.object({
+				aiProviderId: aiProviderIdSchema,
+				method: z.number().int().min(0),
+				code: z.string().optional(),
+			}),
+			nothing,
+		),
+		/** Aborts an in-flight OAuth completion attempt for a provider, if any. */
+		cancelAiProviderOAuth: method(z.object({ aiProviderId: aiProviderIdSchema }), nothing),
+		/** Removes its stored credentials, and the provider itself when it is a custom one. */
 		disconnectAiProvider: method(z.object({ aiProviderId: aiProviderIdSchema }), nothing),
 		/** Adds or replaces an OpenAI-compatible AI provider in the user's Kilo config. */
 		saveCustomAiProvider: method(customAiProviderSchema, nothing),

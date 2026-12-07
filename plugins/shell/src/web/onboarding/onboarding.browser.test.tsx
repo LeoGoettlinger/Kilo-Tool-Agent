@@ -16,7 +16,7 @@ import { activateFrame } from "../frame";
 
 /** kilo.shell's window with only its frame, so the tests' steps are the whole tour. */
 const onboardingOnly = definePlugin({
-	activate(sdk) {
+	register(sdk) {
 		activateFrame(sdk);
 	},
 });

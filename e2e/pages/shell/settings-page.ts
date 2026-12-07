@@ -6,6 +6,7 @@ import {
 	expectElementToHaveAttribute,
 	expectElementToHaveText,
 	getLocatorByTestId,
+	isElementVisible,
 } from "@anaconda/playwright-utils";
 
 import {
@@ -17,7 +18,7 @@ import {
 export class SettingsPage {
 	private readonly settingsIcon = () => getLocatorByTestId("nav-settings");
 	private readonly sidebar = () => getLocatorByTestId("settings-sidebar");
-	private readonly backButton = () => getLocatorByTestId("settings-back");
+	private readonly closeButton = () => getLocatorByTestId("settings-close");
 	private readonly search = () => getLocatorByTestId("settings-search");
 	private readonly sectionNav = () => getLocatorByTestId("settings-section-nav");
 	private readonly contentPane = () => getLocatorByTestId("settings-page");
@@ -44,9 +45,9 @@ export class SettingsPage {
 	}
 
 	async verifySidebar(): Promise<void> {
-		await expectElementToBeVisible(this.sidebar(), "Settings should take over the app sidebar");
-		await expectElementToHaveText(this.backButton(), "Back to app", {
-			message: "Sidebar should offer a Back to app control",
+		await expectElementToBeVisible(this.sidebar(), "Settings should show its section rail");
+		await expectElementToHaveAttribute(this.closeButton(), "aria-label", "Close settings", {
+			message: "Settings should offer a close control",
 		});
 		await expectElementToHaveAttribute(this.search(), "placeholder", "Search settings", {
 			message: "Sidebar should offer a settings search field",
@@ -113,6 +114,13 @@ export class SettingsPage {
 			this.sectionHeading(),
 			`"${section.title}" content should stay hidden until the user signs in`,
 		);
+	}
+
+	/** Returns the app to its main view when a test left Settings open. */
+	async returnToAppIfOpen(): Promise<void> {
+		if (!(await isElementVisible(this.sidebar(), { timeout: 0 }))) return;
+		await click(this.closeButton());
+		await expectElementToBeHidden(this.sidebar(), "Close button should close Settings");
 	}
 
 	private async verifySectionActive(section: SettingsSection): Promise<void> {

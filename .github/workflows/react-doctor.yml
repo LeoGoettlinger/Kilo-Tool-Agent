@@ -10,11 +10,7 @@ on:
   push:
     branches: [main]
 
-permissions:
-  contents: read
-  pull-requests: write
-  issues: write
-  statuses: write
+permissions: {}
 
 concurrency:
   group: react-doctor-${{ github.event.pull_request.number || github.ref }}
@@ -23,20 +19,284 @@ concurrency:
 jobs:
   react-doctor:
     runs-on: blacksmith-2vcpu-ubuntu-2404
-    env:
-      NODE_AUTH_TOKEN: ${{ secrets.ANACONDA_PACKAGES_TOKEN }}
-      ANACONDA_NPM_TOKEN: ${{ secrets.ANACONDA_PACKAGES_TOKEN }}
+    permissions:
+      contents: read
+    outputs:
+      score: ${{ steps.doctor.outputs.score }}
+      error_count: ${{ steps.doctor.outputs.error-count }}
+      warning_count: ${{ steps.doctor.outputs.warning-count }}
+      outcome: ${{ steps.doctor.outcome }}
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
       # Installs the pinned react-doctor devDependency, which the Action runs.
       - uses: ./.github/actions/setup-node-pnpm
       - run: pnpm install --frozen-lockfile
       - id: node
         run: echo "version=$(cat .nvmrc)" >> "$GITHUB_OUTPUT"
-      - uses: millionco/react-doctor@695e46eee203a5d1855020191aa7e9c010a1250e # v2
+      - id: doctor
+        uses: millionco/react-doctor@695e46eee203a5d1855020191aa7e9c010a1250e # v2
         with:
           blocking: warning
           scope: full
           node-version: ${{ steps.node.outputs.version }}
+          comment: "false"
+          review-comments: "false"
+          commit-status: "false"
+      - name: Package scan results
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/react-doctor-result"
+          rm -rf "$out"
+          mkdir -p "$out"
+          comment="$RUNNER_TEMP/react-doctor-comment.md"
+          report="$RUNNER_TEMP/react-doctor-report-${GITHUB_RUN_ID}.json"
+          if [[ -f "$comment" && ! -L "$comment" ]]; then
+            cp "$comment" "$out/comment.md"
+          fi
+          if [[ -f "$report" && ! -L "$report" ]]; then
+            cp "$report" "$out/report.json"
+          fi
+      - name: Upload scan results
+        id: upload
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: react-doctor-result-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/react-doctor-result
+          overwrite: true
+          if-no-files-found: ignore
+          retention-days: 1
+
+  # Runs without checking out or executing PR code; posts PR feedback and the
+  # commit status from the read-only scan job's artifact and outputs.
+  post-results:
+    needs: react-doctor
+    if: ${{ always() && !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'push') }}
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    permissions:
+      pull-requests: write
+      statuses: write
+    steps:
+      - name: Download scan results
+        if: needs.react-doctor.outputs.artifact_id != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.react-doctor.outputs.artifact_id }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/react-doctor-result
+
+      - name: Post PR comments and commit status
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        env:
+          REACT_DOCTOR_RESULT_DIR: ${{ runner.temp }}/react-doctor-result
+          REACT_DOCTOR_SCORE: ${{ needs.react-doctor.outputs.score }}
+          REACT_DOCTOR_ERROR_COUNT: ${{ needs.react-doctor.outputs.error_count }}
+          REACT_DOCTOR_WARNING_COUNT: ${{ needs.react-doctor.outputs.warning_count }}
+          REACT_DOCTOR_OUTCOME: ${{ needs.react-doctor.outputs.outcome }}
+          REACT_DOCTOR_STATUS_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          REACT_DOCTOR_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        with:
+          script: |
+            const fs = require("node:fs");
+            const path = require("node:path");
+
+            const resultDir = process.env.REACT_DOCTOR_RESULT_DIR;
+            const readRegularFile = (name) => {
+              if (!resultDir) return null;
+              const target = path.join(resultDir, name);
+              try {
+                if (!fs.lstatSync(target).isFile()) return null;
+                return fs.readFileSync(target, "utf8");
+              } catch {
+                return null;
+              }
+            };
+
+            const isPullRequest = context.eventName === "pull_request";
+            const pullRequest = context.payload.pull_request;
+
+            if (isPullRequest && pullRequest) {
+              // 1. Sticky PR summary comment
+              const commentRaw = readRegularFile("comment.md");
+              const summaryMarker = "<!-- react-doctor:summary -->";
+              if (commentRaw && commentRaw.trim().startsWith(summaryMarker)) {
+                const body = commentRaw.trim().slice(0, 65000);
+                try {
+                  const { data: comments } = await github.rest.issues.listComments({
+                    ...context.repo,
+                    issue_number: pullRequest.number,
+                    per_page: 100,
+                  });
+                  const previous = comments.find((comment) => comment.body?.startsWith(summaryMarker));
+                  if (previous) {
+                    await github.rest.issues.updateComment({
+                      ...context.repo,
+                      comment_id: previous.id,
+                      body,
+                    });
+                  } else {
+                    await github.rest.issues.createComment({
+                      ...context.repo,
+                      issue_number: pullRequest.number,
+                      body,
+                    });
+                  }
+                } catch (error) {
+                  core.warning(`React Doctor could not update the sticky PR comment: ${error.message}`);
+                }
+              }
+
+              // 2. Inline review comments on changed lines
+              const reportRaw = readRegularFile("report.json");
+              if (reportRaw) {
+                let report = null;
+                try {
+                  report = JSON.parse(reportRaw);
+                } catch {
+                  report = null;
+                }
+                if (report && report.ok !== false) {
+                  const diagnostics = Array.isArray(report.diagnostics) ? report.diagnostics : [];
+                  const reviewMarker = "<!-- react-doctor:review -->";
+                  let files = null;
+                  try {
+                    files = await github.paginate(github.rest.pulls.listFiles, {
+                      ...context.repo,
+                      pull_number: pullRequest.number,
+                      per_page: 100,
+                    });
+                  } catch (error) {
+                    core.warning(`React Doctor could not list pull request files for review comments (${error.message}).`);
+                  }
+                  if (files) {
+                    const commentableLinesByFile = new Map();
+                    for (const file of files) {
+                      if (!file.patch) continue;
+                      const commentableLines = new Set();
+                      let newLine = 0;
+                      for (const patchLine of file.patch.split("\n")) {
+                        const hunkHeader = patchLine.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+                        if (hunkHeader) {
+                          newLine = Number(hunkHeader[1]);
+                          continue;
+                        }
+                        if (patchLine.startsWith("+") || patchLine.startsWith(" ")) {
+                          commentableLines.add(newLine);
+                          newLine += 1;
+                        }
+                      }
+                      commentableLinesByFile.set(file.filename, commentableLines);
+                    }
+                    const toRepoPath = (filePath) => {
+                      const normalized = String(filePath || "").replace(/\\/g, "/").replace(/^\.\//, "");
+                      if (commentableLinesByFile.has(normalized)) return normalized;
+                      const suffixMatches = [...commentableLinesByFile.keys()].filter((name) =>
+                        name.endsWith(`/${normalized}`),
+                      );
+                      return suffixMatches.length === 1 ? suffixMatches[0] : null;
+                    };
+                    const seen = new Set();
+                    const reviewComments = [];
+                    for (const diagnostic of diagnostics) {
+                      if (!diagnostic || typeof diagnostic.line !== "number" || diagnostic.line <= 0) continue;
+                      const repoPath = toRepoPath(diagnostic.filePath);
+                      if (!repoPath) continue;
+                      const commentableLines = commentableLinesByFile.get(repoPath);
+                      if (!commentableLines || !commentableLines.has(diagnostic.line)) continue;
+                      const ruleKey = `${diagnostic.plugin}/${diagnostic.rule}`;
+                      const dedupeKey = `${repoPath}:${diagnostic.line}:${ruleKey}`;
+                      if (seen.has(dedupeKey)) continue;
+                      seen.add(dedupeKey);
+                      const severity = diagnostic.severity === "error" ? "error" : "warning";
+                      const fixLine = diagnostic.help ? `\n\n**Fix** → ${diagnostic.help}` : "";
+                      const docsLink = `\n\n[Docs](https://react.doctor/docs/rules/${ruleKey})`;
+                      reviewComments.push({
+                        path: repoPath,
+                        line: diagnostic.line,
+                        side: "RIGHT",
+                        body: `${reviewMarker}\n**React Doctor** · \`${ruleKey}\` _(${severity})_\n\n${diagnostic.message}${fixLine}${docsLink}`,
+                      });
+                    }
+                    if (!(reviewComments.length === 0 && diagnostics.length > 0)) {
+                      let priorCommentIds = [];
+                      try {
+                        const existing = await github.paginate(github.rest.pulls.listReviewComments, {
+                          ...context.repo,
+                          pull_number: pullRequest.number,
+                          per_page: 100,
+                        });
+                        priorCommentIds = existing
+                          .filter((comment) => comment.body && comment.body.startsWith(reviewMarker))
+                          .map((comment) => comment.id);
+                      } catch (error) {
+                        core.warning(`React Doctor could not list prior review comments: ${error.message}`);
+                      }
+                      let posted = true;
+                      if (reviewComments.length > 0) {
+                        try {
+                          await github.rest.pulls.createReview({
+                            ...context.repo,
+                            pull_number: pullRequest.number,
+                            event: "COMMENT",
+                            comments: reviewComments.slice(0, 50),
+                          });
+                        } catch (error) {
+                          posted = false;
+                          core.warning(`React Doctor could not post inline review comments: ${error.message}`);
+                        }
+                      }
+                      if (posted) {
+                        for (const commentId of priorCommentIds) {
+                          try {
+                            await github.rest.pulls.deleteReviewComment({
+                              ...context.repo,
+                              comment_id: commentId,
+                            });
+                          } catch (error) {
+                            core.warning(`React Doctor could not clear a prior review comment: ${error.message}`);
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+
+            // 3. Commit status
+            const sha = process.env.REACT_DOCTOR_STATUS_SHA;
+            if (sha) {
+              const rawScore = (process.env.REACT_DOCTOR_SCORE || "").trim();
+              const score = /^\d{1,3}$/.test(rawScore) ? rawScore : "";
+              const rawErrors = Number(process.env.REACT_DOCTOR_ERROR_COUNT || "0");
+              const rawWarnings = Number(process.env.REACT_DOCTOR_WARNING_COUNT || "0");
+              const errorCount = Number.isFinite(rawErrors) && rawErrors >= 0 ? Math.trunc(rawErrors) : 0;
+              const warningCount = Number.isFinite(rawWarnings) && rawWarnings >= 0 ? Math.trunc(rawWarnings) : 0;
+              const scanFailed = process.env.REACT_DOCTOR_OUTCOME !== "success";
+              const pluralize = (count, noun) => `${count} ${noun}${count === 1 ? "" : "s"}`;
+              const counts = `${pluralize(errorCount, "error")} · ${pluralize(warningCount, "warning")}`;
+              const description = score
+                ? `Score: ${score}/100 · ${counts}`
+                : scanFailed
+                  ? "Scan could not complete"
+                  : counts;
+              const state = isPullRequest && scanFailed ? "failure" : "success";
+              try {
+                await github.rest.repos.createCommitStatus({
+                  ...context.repo,
+                  sha,
+                  state,
+                  context: "React Doctor",
+                  description: description.slice(0, 140),
+                  target_url: process.env.REACT_DOCTOR_RUN_URL,
+                });
+              } catch (error) {
+                core.warning(`React Doctor could not publish the commit status (${error.message}).`);
+              }
+            }

@@ -38,13 +38,10 @@ Everyone who takes part follows our [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Building from source
 
-[CONTRIBUTING.md](CONTRIBUTING.md) has the prerequisites and build steps. Install pulls
-`@anaconda/playwright-utils` from GitHub Packages, which needs a GitHub token with
-`read:packages` even for public packages. In short:
+[CONTRIBUTING.md](CONTRIBUTING.md) has the prerequisites and build steps. In short:
 
 ```bash
 corepack enable
-pnpm config set "//npm.pkg.github.com/:_authToken" <token-with-read:packages>
 pnpm install --frozen-lockfile
 pnpm dev
 ```

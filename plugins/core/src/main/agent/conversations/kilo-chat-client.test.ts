@@ -95,6 +95,7 @@ async function connect(options?: Parameters<typeof fakeServer>[0]) {
 		password: "secret",
 		version: "7.8.17",
 		globalDirectory: "/app/runtime",
+		gatewayOrigin: "https://api.kilo.ai",
 	});
 	return { kilo, seen };
 }

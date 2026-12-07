@@ -3,6 +3,7 @@ import {
 	KernelError,
 	mainHost,
 	type DomainObjectCaller,
+	type DomainObjectContext,
 	type PluginSdk,
 } from "@kilo-desktop/kernel";
 
@@ -18,6 +19,8 @@ import {
 } from "../../contracts";
 import { mapAiProviderList } from "./ai-provider-list";
 import {
+	authorizeAiProviderOAuth,
+	completeAiProviderOAuth,
 	connectAiProvider,
 	disconnectAiProvider,
 	readCustomAiProvider,
@@ -89,6 +92,12 @@ function assertCredentialCaller(caller: DomainObjectCaller): void {
 	);
 }
 
+function explainOAuthFailure(error: unknown, fallback: string): never {
+	if (error instanceof KernelError) throw error;
+	const message = error instanceof Error && error.message ? error.message : fallback;
+	throw new KernelError("BUSINESS", message, { cause: error });
+}
+
 interface AccountKey {
 	readonly signedIn: boolean | null;
 	readonly organizationId: string | null;
@@ -121,7 +130,18 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 	/** Counts changes of signed-in account or organisation, to tell which read settles one. */
 	let accountChanges = 0;
 	let emptyListTimer: ReturnType<typeof setTimeout> | undefined;
-	sdk.onDispose(() => clearTimeout(emptyListTimer));
+	const oauthControllers = new Map<string, AbortController>();
+	const abortOAuth = (aiProviderId: string) => {
+		const controller = oauthControllers.get(aiProviderId);
+		if (!controller) return;
+		oauthControllers.delete(aiProviderId);
+		controller.abort();
+	};
+	sdk.onDispose(() => {
+		clearTimeout(emptyListTimer);
+		for (const controller of oauthControllers.values()) controller.abort();
+		oauthControllers.clear();
+	});
 
 	const initialState: ModelsState = {
 		ready: false,
@@ -133,63 +153,104 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 		gatewayCatalog: { details: [], fetchedAt: null },
 	};
 
-	const models = sdk.domainObjects.provide(Models, {
-		initialState,
-		methods: {
-			refresh: () => readAiProviders(true),
-			refreshGatewayCatalog: (): Promise<void> | undefined => {
-				const { fetchedAt } = models.state.gatewayCatalog;
-				if (fetchedAt !== null && now() - fetchedAt < GATEWAY_CATALOG_FRESH_MS) return;
-				gatewayRead ??= fetchGatewayModelDetails(options.fetch)
-					.then((details) =>
-						models.update((state) => ({ ...state, gatewayCatalog: { details, fetchedAt: now() } })),
-					)
-					.finally(() => {
-						gatewayRead = undefined;
-					});
-				return gatewayRead;
+	let modelsCtx: DomainObjectContext<typeof Models> | undefined;
+	const models = sdk.domainObjects.provide(Models, (ctx) => {
+		modelsCtx = ctx;
+		return {
+			initialState,
+			methods: {
+				refresh: () => readAiProviders(true),
+				refreshGatewayCatalog: (): Promise<void> | undefined => {
+					const { fetchedAt } = ctx.state.gatewayCatalog;
+					if (fetchedAt !== null && now() - fetchedAt < GATEWAY_CATALOG_FRESH_MS) return;
+					gatewayRead ??= fetchGatewayModelDetails(options.fetch)
+						.then((details) =>
+							ctx.update((state) => ({ ...state, gatewayCatalog: { details, fetchedAt: now() } })),
+						)
+						.finally(() => {
+							gatewayRead = undefined;
+						});
+					return gatewayRead;
+				},
+				remember: (input) => setPreferences(preferences.remember(input)),
+				recordRecent: (model) => setPreferences(preferences.recordRecent(model)),
+				setFavorite: ({ favorite, ...model }) =>
+					setPreferences(preferences.setFavorite(model, favorite)),
+				setAutoFreeModels: ({ enabled }) => setPreferences(preferences.setAutoFreeModels(enabled)),
+				connectAiProvider: async ({ aiProviderId, apiKey, metadata }, caller) => {
+					assertCredentialCaller(caller);
+					assertManagedHere(aiProviderId);
+					await mutate((client) => connectAiProvider(client, aiProviderId, apiKey, metadata));
+				},
+				authorizeAiProviderOAuth: async ({ aiProviderId, method, inputs }, caller) => {
+					assertCredentialCaller(caller);
+					assertManagedHere(aiProviderId);
+					const client = await connectClient();
+					try {
+						return await authorizeAiProviderOAuth(client, aiProviderId, method, inputs);
+					} catch (error) {
+						explainOAuthFailure(error, "Could not start authorization.");
+					}
+				},
+				completeAiProviderOAuth: async ({ aiProviderId, method, code }, caller) => {
+					assertCredentialCaller(caller);
+					assertManagedHere(aiProviderId);
+					abortOAuth(aiProviderId);
+					const controller = new AbortController();
+					oauthControllers.set(aiProviderId, controller);
+					try {
+						const client = await connectClient();
+						await completeAiProviderOAuth(client, aiProviderId, method, code, controller.signal);
+					} catch (error) {
+						if (controller.signal.aborted) {
+							throw new KernelError("BUSINESS", "Authorization cancelled.");
+						}
+						explainOAuthFailure(error, "Authorization failed.");
+					} finally {
+						if (oauthControllers.get(aiProviderId) === controller) {
+							oauthControllers.delete(aiProviderId);
+						}
+					}
+					await mutate((client) => client.disposeInstances());
+				},
+				cancelAiProviderOAuth: ({ aiProviderId }, caller) => {
+					assertCredentialCaller(caller);
+					abortOAuth(aiProviderId);
+				},
+				disconnectAiProvider: async ({ aiProviderId }, caller) => {
+					assertCredentialCaller(caller);
+					assertManagedHere(aiProviderId);
+					abortOAuth(aiProviderId);
+					await mutate((client) => disconnectAiProvider(client, aiProviderId));
+				},
+				saveCustomAiProvider: async (provider, caller) => {
+					assertCredentialCaller(caller);
+					assertManagedHere(provider.aiProviderId);
+					const existing = ctx.state.aiProviders[provider.aiProviderId];
+					if (existing && existing.source !== "custom") {
+						throw new KernelError(
+							"CONFLICT",
+							`"${provider.aiProviderId}" is already an AI provider; choose another id.`,
+						);
+					}
+					await mutate((client) => saveCustomAiProvider(client, provider));
+				},
+				customAiProvider: async ({ aiProviderId }, caller) => {
+					assertCredentialCaller(caller);
+					return readCustomAiProvider(await connectClient(), aiProviderId);
+				},
+				presentEnv: ({ names }, caller) => {
+					assertCredentialCaller(caller);
+					return { names: presentEnvNames(names, options.env) };
+				},
 			},
-			remember: (input) => setPreferences(preferences.remember(input)),
-			recordRecent: (model) => setPreferences(preferences.recordRecent(model)),
-			setFavorite: ({ favorite, ...model }) =>
-				setPreferences(preferences.setFavorite(model, favorite)),
-			setAutoFreeModels: ({ enabled }) => setPreferences(preferences.setAutoFreeModels(enabled)),
-			connectAiProvider: async ({ aiProviderId, apiKey }, caller) => {
-				assertCredentialCaller(caller);
-				assertManagedHere(aiProviderId);
-				await mutate((client) => connectAiProvider(client, aiProviderId, apiKey));
+			start() {
+				followServer(ctx);
+				followAccount(ctx);
+				followAiProviderContributions(ctx);
 			},
-			disconnectAiProvider: async ({ aiProviderId }, caller) => {
-				assertCredentialCaller(caller);
-				assertManagedHere(aiProviderId);
-				await mutate((client) => disconnectAiProvider(client, aiProviderId));
-			},
-			saveCustomAiProvider: async (provider, caller) => {
-				assertCredentialCaller(caller);
-				assertManagedHere(provider.aiProviderId);
-				const existing = models.state.aiProviders[provider.aiProviderId];
-				if (existing && existing.source !== "custom") {
-					throw new KernelError(
-						"CONFLICT",
-						`"${provider.aiProviderId}" is already an AI provider; choose another id.`,
-					);
-				}
-				await mutate((client) => saveCustomAiProvider(client, provider));
-			},
-			customAiProvider: async ({ aiProviderId }, caller) => {
-				assertCredentialCaller(caller);
-				return readCustomAiProvider(await connectClient(), aiProviderId);
-			},
-			presentEnv: ({ names }, caller) => {
-				assertCredentialCaller(caller);
-				return { names: presentEnvNames(names, options.env) };
-			},
-		},
+		};
 	});
-
-	followServer();
-	followAccount();
-	followAiProviderContributions();
 
 	function setPreferences(next: ModelsState["preferences"]): void {
 		models.update((state) => ({ ...state, preferences: next }));
@@ -216,7 +277,7 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 	}
 
 	async function connectClient(): Promise<KiloModelsClient> {
-		const server = sdk.domainObjects.get(KiloServer);
+		const server = modelsCtx!.domainObjects.get(KiloServer);
 		if (!server) throw new KernelError("UNAVAILABLE", "The Kilo server isn't available.");
 		return options.createClient(await server.methods.connect(undefined));
 	}
@@ -257,13 +318,17 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 
 	/** `forAccount` is the account change it reads for; a later change keeps following. */
 	async function readOnce(startServer: boolean, forAccount: number): Promise<void> {
-		const server = sdk.domainObjects.get(KiloServer);
+		const server = modelsCtx!.domainObjects.get(KiloServer);
 		if (!startServer && server?.getState().status !== "ready") return;
 		connecting = true;
 		const client = await connectClient().finally(() => {
 			connecting = false;
 		});
-		const [list, config] = await Promise.all([client.listAiProviders(), client.readGlobalConfig()]);
+		const [list, config, authMethods] = await Promise.all([
+			client.listAiProviders(),
+			client.readGlobalConfig(),
+			client.listAiProviderAuthMethods(),
+		]);
 		if (list.all.length === 0 && emptyListReads < EMPTY_LIST_RETRIES) {
 			emptyListReads += 1;
 			clearTimeout(emptyListTimer);
@@ -271,7 +336,12 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 			return;
 		}
 		emptyListReads = 0;
-		const mapped = mapAiProviderList({ list, config, contributed: contributedAiProviders() });
+		const mapped = mapAiProviderList({
+			list,
+			config,
+			contributed: contributedAiProviders(),
+			authMethods,
+		});
 		models.update(({ configuredModel: _previous, ...state }) => ({
 			...state,
 			ready: true,
@@ -286,8 +356,8 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 		});
 	}
 
-	function followServer(): void {
-		sdk.domainObjects.track(KiloServer, {
+	function followServer(ctx: DomainObjectContext<typeof Models>): void {
+		ctx.domainObjects.track(KiloServer, {
 			added(server) {
 				let status = server.getState().status;
 				if (status === "ready") readAutomatically();
@@ -301,8 +371,8 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 		});
 	}
 
-	function followAccount(): void {
-		sdk.domainObjects.track(KiloAccount, {
+	function followAccount(ctx: DomainObjectContext<typeof Models>): void {
+		ctx.domainObjects.track(KiloAccount, {
 			added(account) {
 				let key = accountKey(account.getState(), undefined);
 				account.subscribe((state) => {
@@ -319,9 +389,9 @@ export async function activateModels(sdk: PluginSdk, options: ModelsOptions): Pr
 		});
 	}
 
-	function followAiProviderContributions(): void {
+	function followAiProviderContributions(ctx: DomainObjectContext<typeof Models>): void {
 		let contributed = [...contributedAiProviders()].toSorted().join("\n");
-		sdk.extensions.subscribe(AiProviderPoint, () => {
+		ctx.extensions.subscribe(AiProviderPoint, () => {
 			const next = [...contributedAiProviders()].toSorted().join("\n");
 			if (next === contributed) return;
 			contributed = next;

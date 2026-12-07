@@ -234,7 +234,7 @@ describe("kilo.environments' renderer entry without other plugins", () => {
 				{
 					manifest,
 					definitions: ENVIRONMENTS_DEFINITIONS,
-					entry: definePlugin({ activate: () => {} }),
+					entry: definePlugin({ register: () => {} }),
 				},
 			],
 			renderer: [{ manifest, definitions: ENVIRONMENTS_DEFINITIONS, entry: environmentsWebEntry }],

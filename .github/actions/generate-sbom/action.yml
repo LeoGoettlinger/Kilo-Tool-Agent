@@ -79,16 +79,16 @@ runs:
         GIT_SHA: ${{ github.sha }}
       run: |
         if [[ -n "$INPUT_SBOM_NAME" ]]; then
-          OUTPUT=$(python3 "${{ github.action_path }}/generate-sbom-name.py" \
+          OUTPUT=$(python3 "$GITHUB_ACTION_PATH/generate-sbom-name.py" \
             --name "$INPUT_SBOM_NAME" \
             --sbom-dir "$SBOM_DIR")
         elif [[ "$INPUT_SCAN_TYPE" == "image" ]]; then
-          OUTPUT=$(python3 "${{ github.action_path }}/generate-sbom-name.py" \
+          OUTPUT=$(python3 "$GITHUB_ACTION_PATH/generate-sbom-name.py" \
             --scan-type image \
             --image-ref "$INPUT_IMAGE_REF" \
             --sbom-dir "$SBOM_DIR")
         else
-          OUTPUT=$(python3 "${{ github.action_path }}/generate-sbom-name.py" \
+          OUTPUT=$(python3 "$GITHUB_ACTION_PATH/generate-sbom-name.py" \
             --scan-type repo \
             --repo-name "$REPO_NAME" \
             --event-name "$EVENT_NAME" \
@@ -98,7 +98,6 @@ runs:
             --git-sha "$GIT_SHA" \
             --sbom-dir "$SBOM_DIR")
         fi
-
         echo "$OUTPUT" >> "$GITHUB_OUTPUT"
 
         SBOM_BASE=$(echo "$OUTPUT" | grep "^SBOM_BASE=" | cut -d= -f2)
@@ -110,7 +109,7 @@ runs:
 
     - name: Create output directory
       shell: bash
-      run: mkdir -p ${{ env.SBOM_DIR }}
+      run: mkdir -p "$SBOM_DIR"
 
     - name: Extract app.asar for scanning (Electron)
       if: inputs.asar-path != ''
@@ -121,7 +120,7 @@ runs:
         # Extracted contents go to runner.temp, NOT SBOM_DIR: the artifact
         # upload later takes the whole SBOM_DIR tree, and the unpacked asar
         # (the app's full JS source) is not ours to publish.
-        ASAR_EXTRACT_DIR="${{ runner.temp }}/asar.extracted"
+        ASAR_EXTRACT_DIR="$RUNNER_TEMP/asar.extracted"
         mkdir -p "$ASAR_EXTRACT_DIR"
         # Pinned: this runs a package fetched at run time. Matches the
         # @electron/asar version in pnpm-lock.yaml that packages the app.
@@ -144,7 +143,7 @@ runs:
     # (inside app.asar) and no lockfile. +javascript-package-cataloger adds the
     # installed node_modules/*/package.json cataloger on top of the defaults.
     - name: Generate SBOM with Syft (CycloneDX)
-      uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+      uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
       with:
         format: cyclonedx-json
         output-file: ${{ env.SBOM_DIR }}/${{ env.SBOM_BASE }}.sbom.syft.cyclonedx.json
@@ -164,7 +163,7 @@ runs:
         SYFT_SOURCE_VERSION: ${{ github.sha }}
 
     - name: Generate SBOM with Syft (SPDX)
-      uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+      uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
       with:
         format: spdx-json
         output-file: ${{ env.SBOM_DIR }}/${{ env.SBOM_BASE }}.sbom.syft.spdx.json
@@ -215,7 +214,7 @@ runs:
     # ===========================================
     - name: Generate SBOM with Syft (CycloneDX, asar)
       if: inputs.asar-path != ''
-      uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+      uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
       with:
         format: cyclonedx-json
         output-file: ${{ env.SBOM_DIR }}/${{ env.SBOM_BASE }}.sbom.syft-asar.cyclonedx.json
@@ -232,7 +231,7 @@ runs:
 
     - name: Generate SBOM with Syft (SPDX, asar)
       if: inputs.asar-path != ''
-      uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+      uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
       with:
         format: spdx-json
         output-file: ${{ env.SBOM_DIR }}/${{ env.SBOM_BASE }}.sbom.syft-asar.spdx.json
@@ -257,54 +256,53 @@ runs:
         # cyclonedx-cli releases ship no checksum file, so the expected digests
         # are pinned here (computed from the release assets). Version bumps must
         # update them together.
-        case "${{ runner.os }}-${{ runner.arch }}" in
+        case "${RUNNER_OS}-${RUNNER_ARCH}" in
           Linux-X64)     BIN=cyclonedx-linux-x64;   EXPECTED=5e1595542a6367378a3944bbd3008caab3de65d572345361d3b9597b1dbbaaa0 ;;
           Linux-ARM64)   BIN=cyclonedx-linux-arm64; EXPECTED=5b4181f6fd4d8fbe54e55c1b3983d9af66ce2910a263814b290cbd5e351e68a4 ;;
           macOS-X64)     BIN=cyclonedx-osx-x64;     EXPECTED=331c2245ef7dadf09fa3d2710a2aaab071ff6bea2ba3e5df8f95a4f3f6e825e9 ;;
           macOS-ARM64)   BIN=cyclonedx-osx-arm64;   EXPECTED=2d24c331c2ccc5e4061722bd4780c8b295041b2569d130bbe80cf7da95b97171 ;;
           Windows-X64)   BIN=cyclonedx-win-x64.exe; EXPECTED=bb26bb56293ebe6f08fa63d2bf50653fc6b180174fded975c81ac96ac192a7db ;;
           Windows-ARM64) BIN=cyclonedx-win-arm64.exe; EXPECTED=35762d3e1979576f474ffc1c5b2273e19c33cdca44e5f1994c3de5d9cd0e9c1d ;;
-          *) echo "::error::no cyclonedx-cli build for ${{ runner.os }}-${{ runner.arch }}"; exit 1 ;;
+          *) echo "::error::no cyclonedx-cli build for ${RUNNER_OS}-${RUNNER_ARCH}"; exit 1 ;;
         esac
-        mkdir -p "${{ runner.temp }}/bin"
+        mkdir -p "$RUNNER_TEMP/bin"
 
         ASSET_URL="https://github.com/CycloneDX/cyclonedx-cli/releases/download/v${CYCLONEDX_VERSION}/${BIN}"
-        curl -sSfL "$ASSET_URL" -o "${{ runner.temp }}/bin/${BIN}"
+        curl -sSfL "$ASSET_URL" -o "$RUNNER_TEMP/bin/${BIN}"
         # GitHub's bash on Windows has no shasum; use what exists on each OS.
         if command -v shasum >/dev/null 2>&1; then
-          ACTUAL=$(shasum -a 256 "${{ runner.temp }}/bin/${BIN}" | awk '{print $1}')
+          ACTUAL=$(shasum -a 256 "$RUNNER_TEMP/bin/${BIN}" | awk '{print $1}')
         else
-          ACTUAL=$(certutil -hashfile "${{ runner.temp }}/bin/${BIN}" SHA256 | grep -iE '^[0-9a-f]{64}$' | tr -d ' \r' | tr '[:upper:]' '[:lower:]')
+          ACTUAL=$(certutil -hashfile "$RUNNER_TEMP/bin/${BIN}" SHA256 | grep -iE '^[0-9a-f]{64}$' | tr -d ' \r' | tr '[:upper:]' '[:lower:]')
         fi
         [[ "$EXPECTED" == "$ACTUAL" ]] || { echo "::error::checksum mismatch for ${BIN} (got $ACTUAL)"; exit 1; }
 
-        chmod +x "${{ runner.temp }}/bin/${BIN}"
+        chmod +x "$RUNNER_TEMP/bin/${BIN}"
         # Normalize name so the validate step can invoke `cyclonedx` on every OS
         # (keeping the .exe extension on Windows, where it is required)
-        if [[ "${{ runner.os }}" == "Windows" ]]; then
-          mv "${{ runner.temp }}/bin/${BIN}" "${{ runner.temp }}/bin/cyclonedx.exe"
+        if [[ "$RUNNER_OS" == "Windows" ]]; then
+          mv "$RUNNER_TEMP/bin/${BIN}" "$RUNNER_TEMP/bin/cyclonedx.exe"
         else
-          mv "${{ runner.temp }}/bin/${BIN}" "${{ runner.temp }}/bin/cyclonedx"
+          mv "$RUNNER_TEMP/bin/${BIN}" "$RUNNER_TEMP/bin/cyclonedx"
         fi
-        echo "${{ runner.temp }}/bin" >> "$GITHUB_PATH"
-
+        echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
     - name: Merge CycloneDX SBOMs
       shell: bash
       env:
         SBOM_EXCLUDE_PURL_PREFIXES: "pkg:github/"
       run: |
         INPUTS=(
-          "${{ env.SBOM_DIR }}/${{ env.SBOM_BASE }}.sbom.syft.cyclonedx.json"
-          "${{ env.SBOM_DIR }}/${{ env.SBOM_BASE }}.sbom.trivy.cyclonedx.json"
+          "$SBOM_DIR/$SBOM_BASE.sbom.syft.cyclonedx.json"
+          "$SBOM_DIR/$SBOM_BASE.sbom.trivy.cyclonedx.json"
         )
-        if [[ -n "${{ env.ASAR_EXTRACT_DIR }}" ]]; then
-          INPUTS+=("${{ env.SBOM_DIR }}/${{ env.SBOM_BASE }}.sbom.syft-asar.cyclonedx.json")
+        if [[ -n "${ASAR_EXTRACT_DIR:-}" ]]; then
+          INPUTS+=("$SBOM_DIR/$SBOM_BASE.sbom.syft-asar.cyclonedx.json")
         fi
-        python3 "${{ github.action_path }}/merge-sboms.py" \
+        python3 "$GITHUB_ACTION_PATH/merge-sboms.py" \
           --format cyclonedx \
           --inputs "${INPUTS[@]}" \
-          --output ${{ env.SBOM_DIR }}/${{ env.SBOM_BASE }}.sbom.cyclonedx.json \
-          --name "${{ env.SBOM_BASE }}"
+          --output "$SBOM_DIR/$SBOM_BASE.sbom.cyclonedx.json" \
+          --name "$SBOM_BASE"
 
     - name: Merge SPDX SBOMs
       shell: bash
@@ -312,18 +310,17 @@ runs:
         SBOM_EXCLUDE_PURL_PREFIXES: "pkg:github/"
       run: |
         INPUTS=(
-          "${{ env.SBOM_DIR }}/${{ env.SBOM_BASE }}.sbom.syft.spdx.json"
-          "${{ env.SBOM_DIR }}/${{ env.SBOM_BASE }}.sbom.trivy.spdx.json"
+          "$SBOM_DIR/$SBOM_BASE.sbom.syft.spdx.json"
+          "$SBOM_DIR/$SBOM_BASE.sbom.trivy.spdx.json"
         )
-        if [[ -n "${{ env.ASAR_EXTRACT_DIR }}" ]]; then
-          INPUTS+=("${{ env.SBOM_DIR }}/${{ env.SBOM_BASE }}.sbom.syft-asar.spdx.json")
+        if [[ -n "${ASAR_EXTRACT_DIR:-}" ]]; then
+          INPUTS+=("$SBOM_DIR/$SBOM_BASE.sbom.syft-asar.spdx.json")
         fi
-        python3 "${{ github.action_path }}/merge-sboms.py" \
+        python3 "$GITHUB_ACTION_PATH/merge-sboms.py" \
           --format spdx \
           --inputs "${INPUTS[@]}" \
-          --output ${{ env.SBOM_DIR }}/${{ env.SBOM_BASE }}.sbom.spdx.json \
-          --name "${{ env.SBOM_BASE }}"
-
+          --output "$SBOM_DIR/$SBOM_BASE.sbom.spdx.json" \
+          --name "$SBOM_BASE"
     # ===========================================
     # Validate and report
     # ===========================================
@@ -338,32 +335,31 @@ runs:
       shell: bash
       run: |
         echo "=== Validating CycloneDX SBOM ==="
-        cyclonedx validate --input-file ${{ env.SBOM_DIR }}/${{ env.SBOM_BASE }}.sbom.cyclonedx.json --input-version v1_6 --fail-on-errors
+        cyclonedx validate --input-file "$SBOM_DIR/$SBOM_BASE.sbom.cyclonedx.json" --input-version v1_6 --fail-on-errors
 
         echo ""
         echo "=== Validating SPDX SBOM ==="
-        pyspdxtools -i ${{ env.SBOM_DIR }}/${{ env.SBOM_BASE }}.sbom.spdx.json
+        pyspdxtools -i "$SBOM_DIR/$SBOM_BASE.sbom.spdx.json"
 
         echo ""
         echo "=== SBOM Statistics ==="
         echo "CycloneDX (merged):"
-        jq -r '"  Total components: \([.components[]?] | length)"' ${{ env.SBOM_DIR }}/${{ env.SBOM_BASE }}.sbom.cyclonedx.json
-        jq -r '"  With licenses: \([.components[]? | select(.licenses != null and (.licenses | length) > 0)] | length)"' ${{ env.SBOM_DIR }}/${{ env.SBOM_BASE }}.sbom.cyclonedx.json
+        jq -r '"  Total components: \([.components[]?] | length)"' "$SBOM_DIR/$SBOM_BASE.sbom.cyclonedx.json"
+        jq -r '"  With licenses: \([.components[]? | select(.licenses != null and (.licenses | length) > 0)] | length)"' "$SBOM_DIR/$SBOM_BASE.sbom.cyclonedx.json"
 
         echo ""
         echo "SPDX (merged):"
-        jq -r '"  Total packages: \([.packages[]?] | length)"' ${{ env.SBOM_DIR }}/${{ env.SBOM_BASE }}.sbom.spdx.json
+        jq -r '"  Total packages: \([.packages[]?] | length)"' "$SBOM_DIR/$SBOM_BASE.sbom.spdx.json"
 
         echo ""
         echo "Source breakdown (CycloneDX):"
-        echo "  Syft: $(jq '[.components[]?] | length' ${{ env.SBOM_DIR }}/${{ env.SBOM_BASE }}.sbom.syft.cyclonedx.json)"
-        echo "  Trivy: $(jq '[.components[]?] | length' ${{ env.SBOM_DIR }}/${{ env.SBOM_BASE }}.sbom.trivy.cyclonedx.json)"
+        echo "  Syft: $(jq '[.components[]?] | length' "$SBOM_DIR/$SBOM_BASE.sbom.syft.cyclonedx.json")"
+        echo "  Trivy: $(jq '[.components[]?] | length' "$SBOM_DIR/$SBOM_BASE.sbom.trivy.cyclonedx.json")"
 
         echo ""
         echo "Source breakdown (SPDX):"
-        echo "  Syft: $(jq '[.packages[]?] | length' ${{ env.SBOM_DIR }}/${{ env.SBOM_BASE }}.sbom.syft.spdx.json)"
-        echo "  Trivy: $(jq '[.packages[]?] | length' ${{ env.SBOM_DIR }}/${{ env.SBOM_BASE }}.sbom.trivy.spdx.json)"
-
+        echo "  Syft: $(jq '[.packages[]?] | length' "$SBOM_DIR/$SBOM_BASE.sbom.syft.spdx.json")"
+        echo "  Trivy: $(jq '[.packages[]?] | length' "$SBOM_DIR/$SBOM_BASE.sbom.trivy.spdx.json")"
     # Not covered by strict-validation: an SBOM without the app's npm
     # dependencies is schema-valid but wrong, and went unnoticed before.
     - name: Check npm packages are present
@@ -386,10 +382,9 @@ runs:
     - name: Generate license summary report
       shell: bash
       run: |
-        python3 "${{ github.action_path }}/generate-license-report.py" \
-          --input ${{ env.SBOM_DIR }}/${{ env.SBOM_BASE }}.sbom.cyclonedx.json \
-          --output ${{ env.SBOM_DIR }}/${{ env.SBOM_BASE }}.sbom.license-report.json
-
+        python3 "$GITHUB_ACTION_PATH/generate-license-report.py" \
+          --input "$SBOM_DIR/$SBOM_BASE.sbom.cyclonedx.json" \
+          --output "$SBOM_DIR/$SBOM_BASE.sbom.license-report.json"
     # ===========================================
     # Upload artifacts
     # ===========================================
@@ -406,28 +401,29 @@ runs:
       env:
         VALIDATION_OUTCOME: ${{ steps.validate.outcome }}
         STRICT_VALIDATION: ${{ inputs.strict-validation }}
+        INPUT_SCAN_TYPE: ${{ inputs.scan-type }}
       run: |
-        CYCLONEDX_VERSION=$(jq -r '.specVersion' ${{ env.SBOM_DIR }}/${{ env.SBOM_BASE }}.sbom.cyclonedx.json)
-        SPDX_VERSION=$(jq -r '.spdxVersion' ${{ env.SBOM_DIR }}/${{ env.SBOM_BASE }}.sbom.spdx.json)
+        CYCLONEDX_VERSION=$(jq -r '.specVersion' "$SBOM_DIR/$SBOM_BASE.sbom.cyclonedx.json")
+        SPDX_VERSION=$(jq -r '.spdxVersion' "$SBOM_DIR/$SBOM_BASE.sbom.spdx.json")
 
-        echo "## SBOM Generation Complete" >> $GITHUB_STEP_SUMMARY
-        echo "" >> $GITHUB_STEP_SUMMARY
+        echo "## SBOM Generation Complete" >> "$GITHUB_STEP_SUMMARY"
+        echo "" >> "$GITHUB_STEP_SUMMARY"
 
         if [[ "$VALIDATION_OUTCOME" == "failure" && "$STRICT_VALIDATION" != "true" ]]; then
-          echo "> [!WARNING]" >> $GITHUB_STEP_SUMMARY
-          echo "> SBOM validation failed but strict-validation is disabled. Review validation errors above." >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "> [!WARNING]" >> "$GITHUB_STEP_SUMMARY"
+          echo "> SBOM validation failed but strict-validation is disabled. Review validation errors above." >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
         fi
 
-        echo "**Scan Type:** ${{ inputs.scan-type }}" >> $GITHUB_STEP_SUMMARY
-        echo "**SBOM Base Name:** \`${{ env.SBOM_BASE }}\`" >> $GITHUB_STEP_SUMMARY
-        echo "" >> $GITHUB_STEP_SUMMARY
-        echo "### Generated Files" >> $GITHUB_STEP_SUMMARY
-        echo "| File | Format | Description |" >> $GITHUB_STEP_SUMMARY
-        echo "|------|--------|-------------|" >> $GITHUB_STEP_SUMMARY
-        echo "| ${{ env.SBOM_BASE }}.sbom.cyclonedx.json | CycloneDX ${CYCLONEDX_VERSION} | Merged SBOM (Syft + Trivy) |" >> $GITHUB_STEP_SUMMARY
-        echo "| ${{ env.SBOM_BASE }}.sbom.spdx.json | ${SPDX_VERSION} | Merged SBOM (Syft + Trivy) |" >> $GITHUB_STEP_SUMMARY
-        echo "| ${{ env.SBOM_BASE }}.sbom.license-report.json | JSON | License coverage analysis |" >> $GITHUB_STEP_SUMMARY
-        echo "" >> $GITHUB_STEP_SUMMARY
-        echo "### License Coverage" >> $GITHUB_STEP_SUMMARY
-        jq -r '"- Total components: **\(.summary.total_components)**\n- With licenses: **\(.summary.components_with_license)**\n- Coverage: **\(.summary.license_coverage_percent)%**"' ${{ env.SBOM_DIR }}/${{ env.SBOM_BASE }}.sbom.license-report.json >> $GITHUB_STEP_SUMMARY
+        printf '**Scan Type:** %s\n' "$INPUT_SCAN_TYPE" >> "$GITHUB_STEP_SUMMARY"
+        printf '**SBOM Base Name:** `%s`\n' "$SBOM_BASE" >> "$GITHUB_STEP_SUMMARY"
+        echo "" >> "$GITHUB_STEP_SUMMARY"
+        echo "### Generated Files" >> "$GITHUB_STEP_SUMMARY"
+        echo "| File | Format | Description |" >> "$GITHUB_STEP_SUMMARY"
+        echo "|------|--------|-------------|" >> "$GITHUB_STEP_SUMMARY"
+        printf '| %s.sbom.cyclonedx.json | CycloneDX %s | Merged SBOM (Syft + Trivy) |\n' "$SBOM_BASE" "$CYCLONEDX_VERSION" >> "$GITHUB_STEP_SUMMARY"
+        printf '| %s.sbom.spdx.json | %s | Merged SBOM (Syft + Trivy) |\n' "$SBOM_BASE" "$SPDX_VERSION" >> "$GITHUB_STEP_SUMMARY"
+        printf '| %s.sbom.license-report.json | JSON | License coverage analysis |\n' "$SBOM_BASE" >> "$GITHUB_STEP_SUMMARY"
+        echo "" >> "$GITHUB_STEP_SUMMARY"
+        echo "### License Coverage" >> "$GITHUB_STEP_SUMMARY"
+        jq -r '"- Total components: **\(.summary.total_components)**\n- With licenses: **\(.summary.components_with_license)**\n- Coverage: **\(.summary.license_coverage_percent)%**"' "$SBOM_DIR/$SBOM_BASE.sbom.license-report.json" >> "$GITHUB_STEP_SUMMARY"

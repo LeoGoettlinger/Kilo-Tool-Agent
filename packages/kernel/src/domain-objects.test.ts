@@ -2,13 +2,16 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import { defineDomainObject, method } from "./domain-object";
+import { defineExtensionPoint, implementation } from "./extension-point";
 import { defineObjectType, ref } from "./object-type";
 import { DisposableScope } from "./disposables";
 import type { DomainObjectProvider } from "./domain-object-registry";
 import { KernelError } from "./errors";
 import { createKernel } from "./kernel";
+import { KernelDomainObjects } from "./builtins";
 import { createPluginSdk, SILENT_LOGGER, type PluginSdk } from "./sdk";
 import { testPlugin } from "./test-fixtures";
+import { createTestKernelPair } from "./testing";
 import { createLinkedTransports } from "./transport";
 
 const CounterItem = defineObjectType({ id: "acme.host/counter-item" });
@@ -56,7 +59,7 @@ const Vault = defineDomainObject({
 });
 
 function provideCounter(sdk: PluginSdk): DomainObjectProvider<typeof Counter> {
-	const provider: DomainObjectProvider<typeof Counter> = sdk.domainObjects.provide(Counter, {
+	const provider: DomainObjectProvider<typeof Counter> = sdk.domainObjects.provide(Counter, () => ({
 		initialState: { count: 0, items: { a: { name: "Alpha" } } },
 		methods: {
 			increment: ({ by }): { count: number } => {
@@ -71,10 +74,19 @@ function provideCounter(sdk: PluginSdk): DomainObjectProvider<typeof Counter> {
 				throw new Error("secret internals");
 			},
 		},
-	});
-	sdk.domainObjects.provide(Guarded, { initialState: {}, methods: { touch: () => "ok" as const } });
-	sdk.domainObjects.provide(Clipboard, { initialState: {}, methods: { read: () => "copied" } });
-	sdk.domainObjects.provide(Vault, { initialState: {}, methods: { reveal: () => "secret" } });
+	}));
+	sdk.domainObjects.provide(Guarded, () => ({
+		initialState: {},
+		methods: { touch: () => "ok" as const },
+	}));
+	sdk.domainObjects.provide(Clipboard, () => ({
+		initialState: {},
+		methods: { read: () => "copied" },
+	}));
+	sdk.domainObjects.provide(Vault, () => ({
+		initialState: {},
+		methods: { reveal: () => "secret" },
+	}));
 	return provider;
 }
 
@@ -95,12 +107,12 @@ function host(activate: (sdk: PluginSdk) => void = provideCounter) {
 			domainObjects: [Counter, Guarded, Clipboard, Vault],
 			objectTypes: [CounterItem],
 		},
-		entry: { activate },
+		entry: { register: activate },
 	});
 }
 
 function guest(id: string, manifest: Record<string, unknown> = {}) {
-	return testPlugin(id, { manifest, entry: { activate: () => {} } });
+	return testPlugin(id, { manifest, entry: { register: () => {} } });
 }
 
 describe("domain registry — in process", () => {
@@ -129,10 +141,10 @@ describe("domain registry — in process", () => {
 		await kernel.activate();
 
 		expect(() =>
-			kernel.sdkFor("acme.guest").domainObjects.provide(Counter, {
+			kernel.sdkFor("acme.guest").domainObjects.provide(Counter, () => ({
 				initialState: { count: 0, items: {} },
 				methods: {} as never,
-			}),
+			})),
 		).toThrow(/owned by/);
 		expect(() => provideCounter(kernel.sdkFor("acme.host"))).toThrow(/already provided/);
 	});
@@ -221,12 +233,12 @@ describe("domain registry — in process", () => {
 			process: "main",
 			registrations: [
 				host((sdk) => {
-					sdk.domainObjects.provide(Counter, {
+					sdk.domainObjects.provide(Counter, () => ({
 						initialState: { count: 0, items: {} },
 						methods: new Proxy({} as Record<string, () => string>, {
 							get: (_target, method) => () => `proxied ${String(method)}`,
 						}) as never,
-					});
+					}));
 				}),
 				guest("acme.guest"),
 			],
@@ -463,5 +475,357 @@ describe("domain registry — across processes", () => {
 		await expect(
 			forge({ domainId: Counter.id, method: "toString", input: undefined, caller: "acme.guest" }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
+	});
+});
+
+const Mirror = defineDomainObject({
+	id: "acme.guest/mirror",
+	home: "main",
+	state: z.object({ total: z.number(), lastBumped: z.number().nullable() }),
+	methods: {
+		bumpSource: method(z.object({ by: z.number() }), z.number()),
+	},
+});
+
+const ToolPoint = defineExtensionPoint({
+	id: "acme.host/tool",
+	kind: "additive",
+	metadata: z.object({}),
+	implementation: implementation<{ readonly run: () => string }>("main"),
+});
+
+describe("actor-scoped domain objects and subscription tracking", () => {
+	it("tracks active domain object factory subscriptions with domain-object identity and cleans up on deactivation", async () => {
+		const disposed: string[] = [];
+		const kernel = createKernel({
+			process: "main",
+			registrations: [
+				host(),
+				testPlugin("acme.guest", {
+					manifest: {
+						requires: { [Counter.id]: "required" },
+						domainObjects: [{ id: "mirror", home: "main" }],
+					},
+					definitions: { domainObjects: [Mirror] },
+					entry: {
+						register(sdk) {
+							sdk.domainObjects.provide(Mirror, (ctx) => ({
+								initialState: { total: 0, lastBumped: null },
+								methods: {
+									bumpSource: async ({ by }) => {
+										const counter = ctx.domainObjects.get(Counter);
+										if (!counter) return -1;
+										const result = await counter.methods.increment({ by });
+										return result.count;
+									},
+								},
+								start() {
+									ctx.onDispose(() => void disposed.push("mirror"));
+									ctx.domainObjects.track(Counter, {
+										added(handle) {
+											ctx.update((s) => ({ ...s, total: handle.getState().count }));
+											handle.subscribe((state) =>
+												ctx.update((s) => ({ ...s, total: state.count })),
+											);
+											handle.on("bumped", ({ count }) =>
+												ctx.update((s) => ({ ...s, lastBumped: count })),
+											);
+										},
+										removed() {},
+									});
+								},
+							}));
+						},
+					},
+				}),
+			],
+		});
+
+		const subscriptionChanges: number[] = [];
+		kernel.domainObjects.onSubscriptionsChange(() => {
+			subscriptionChanges.push(kernel.domainObjects.subscriptions().length);
+		});
+
+		await kernel.activate();
+
+		expect(kernel.domainObjects.subscriptions()).toEqual([
+			{
+				domainId: Counter.id,
+				subscriber: { kind: "domain-object", id: Mirror.id, pluginId: "acme.guest" },
+				state: true,
+				events: ["bumped"],
+			},
+		]);
+		expect(subscriptionChanges.length).toBeGreaterThan(0);
+
+		const mirror = kernel.sdkFor("acme.guest").domainObjects.get(Mirror)!;
+		expect(await mirror.methods.bumpSource({ by: 3 })).toBe(3);
+		expect(mirror.getState()).toEqual({ total: 3, lastBumped: 3 });
+
+		await kernel.deactivate();
+		expect(disposed).toEqual(["mirror"]);
+		expect(kernel.domainObjects.subscriptions()).toEqual([]);
+	});
+
+	it("rolls back the domain object and disposes its scope when start() throws", async () => {
+		const disposed: string[] = [];
+		const kernel = createKernel({
+			process: "main",
+			registrations: [
+				host(),
+				testPlugin("acme.guest", {
+					manifest: {
+						requires: { [Counter.id]: "required" },
+						domainObjects: [{ id: "mirror", home: "main" }],
+					},
+					definitions: { domainObjects: [Mirror] },
+					entry: {
+						register(sdk) {
+							expect(() =>
+								sdk.domainObjects.provide(Mirror, (ctx) => ({
+									initialState: { total: 0, lastBumped: null },
+									methods: { bumpSource: () => 0 },
+									start() {
+										ctx.onDispose(() => void disposed.push("rolled-back"));
+										ctx.domainObjects.get(Counter)?.subscribe(() => {});
+										throw new Error("boom in start");
+									},
+								})),
+							).toThrow("boom in start");
+						},
+					},
+				}),
+			],
+		});
+
+		await kernel.activate();
+		expect(kernel.domainObjects.isProvided(Mirror.id)).toBe(false);
+		expect(disposed).toEqual(["rolled-back"]);
+		expect(kernel.domainObjects.subscriptions()).toEqual([]);
+	});
+
+	it("refuses state/emit access synchronously before the factory returns initialState", async () => {
+		let caught: unknown;
+		const kernel = createKernel({
+			process: "main",
+			registrations: [
+				testPlugin("acme.guest", {
+					manifest: { domainObjects: [{ id: "mirror", home: "main" }] },
+					definitions: { domainObjects: [Mirror] },
+					entry: {
+						register(sdk) {
+							try {
+								sdk.domainObjects.provide(Mirror, (ctx) => {
+									void ctx.state;
+									return {
+										initialState: { total: 0, lastBumped: null },
+										methods: { bumpSource: () => 0 },
+									};
+								});
+							} catch (error) {
+								caught = error;
+							}
+						},
+					},
+				}),
+			],
+		});
+
+		await kernel.activate();
+		expect(caught).toMatchObject({ code: "UNAVAILABLE" });
+		expect(String(caught)).toMatch(/not registered yet/i);
+		expect(kernel.domainObjects.isProvided(Mirror.id)).toBe(false);
+	});
+
+	it("attributes implementWith subscriptions to the contribution and cleans them up when unbound", async () => {
+		let unimplement: (() => void) | undefined;
+		const disposed: string[] = [];
+		const kernel = createKernel({
+			process: "main",
+			registrations: [
+				testPlugin("acme.host", {
+					manifest: {
+						...hostManifest,
+						extensionPoints: [{ id: "tool", kind: "additive" }],
+					},
+					definitions: {
+						domainObjects: [Counter, Guarded, Clipboard, Vault],
+						objectTypes: [CounterItem],
+						extensionPoints: [ToolPoint],
+					},
+					entry: {
+						register: (sdk) => {
+							provideCounter(sdk);
+						},
+					},
+				}),
+				testPlugin("acme.guest", {
+					manifest: {
+						requires: { [Counter.id]: "required", [ToolPoint.id]: "required" },
+						contributes: { extensions: { [ToolPoint.id]: [{ id: "watch" }] } },
+					},
+					entry: {
+						register(sdk) {
+							unimplement = sdk.extensions.implementWith(ToolPoint, "watch", (ctx) => {
+								ctx.onDispose(() => void disposed.push("watch"));
+								ctx.domainObjects.get(Counter)?.on("bumped", () => {});
+								return { run: () => ctx.contributionKey };
+							});
+						},
+					},
+				}),
+			],
+		});
+
+		await kernel.activate();
+		expect(kernel.domainObjects.subscriptions()).toEqual([
+			{
+				domainId: Counter.id,
+				subscriber: {
+					kind: "contribution",
+					id: "acme.guest/watch",
+					pointId: ToolPoint.id,
+					pluginId: "acme.guest",
+				},
+				state: false,
+				events: ["bumped"],
+			},
+		]);
+
+		unimplement!();
+		expect(disposed).toEqual(["watch"]);
+		expect(kernel.domainObjects.subscriptions()).toEqual([]);
+	});
+
+	it("mirrors main-process live subscriptions to windows through kernel/domain-objects", async () => {
+		const { renderer } = await createTestKernelPair({
+			main: [
+				host(),
+				testPlugin("acme.guest", {
+					manifest: {
+						main: "main.js",
+						web: "web.js",
+						requires: { [Counter.id]: "required" },
+						domainObjects: [{ id: "mirror", home: "main" }],
+					},
+					definitions: { domainObjects: [Mirror] },
+					entry: {
+						register(sdk) {
+							sdk.domainObjects.provide(Mirror, (ctx) => ({
+								initialState: { total: 0, lastBumped: null },
+								methods: { bumpSource: () => 0 },
+								start() {
+									ctx.domainObjects.track(Counter, {
+										added(handle) {
+											handle.on("bumped", () => {});
+										},
+										removed() {},
+									});
+								},
+							}));
+						},
+					},
+				}),
+			],
+			renderer: [
+				testPlugin("acme.host", {
+					manifest: hostManifest,
+					definitions: {
+						domainObjects: [Counter, Guarded, Clipboard, Vault],
+						objectTypes: [CounterItem],
+					},
+					entry: { register: () => {} },
+				}),
+			],
+		});
+
+		const mirrored = renderer.kernelSdk.domainObjects.get(KernelDomainObjects)!.getState();
+		expect(mirrored.subscriptions).toContainEqual({
+			domainId: Counter.id,
+			subscriber: { kind: "domain-object", id: Mirror.id, pluginId: "acme.guest" },
+			state: false,
+			events: ["bumped"],
+		});
+	});
+
+	it("allows a tracker's added() callback to call methods using ctx.state synchronously", async () => {
+		let result: Promise<{ count: number }> | undefined;
+		const kernel = createKernel({
+			process: "main",
+			registrations: [
+				testPlugin("acme.guest", {
+					manifest: { main: "main.js" },
+					entry: {
+						register(sdk) {
+							sdk.domainObjects.track(Counter, {
+								added(handle) {
+									result = handle.methods.increment({ by: 3 });
+								},
+								removed() {},
+							});
+						},
+					},
+				}),
+				host((sdk) => {
+					sdk.domainObjects.provide(Counter, (ctx) => ({
+						initialState: { count: 1, items: {} },
+						methods: {
+							increment: ({ by }) => {
+								const count = ctx.state.count + by;
+								ctx.setState({ ...ctx.state, count });
+								return { count };
+							},
+							whoami: () => "",
+							whichWindow: () => "",
+							fail: () => undefined,
+						},
+					}));
+				}),
+			],
+		});
+		await kernel.activate();
+
+		await expect(result).resolves.toEqual({ count: 4 });
+	});
+
+	it("notifies subscription listeners only once when withdrawing an entry whose trackers unsubscribe in removed()", async () => {
+		let removed = false;
+		const kernel = createKernel({
+			process: "main",
+			registrations: [
+				testPlugin("acme.guest", {
+					manifest: { main: "main.js" },
+					entry: {
+						register(sdk) {
+							let stopState: (() => void) | undefined;
+							let stopEvent: (() => void) | undefined;
+							sdk.domainObjects.track(Counter, {
+								added(handle) {
+									stopState = handle.subscribe(() => {});
+									stopEvent = handle.on("bumped", () => {});
+								},
+								removed() {
+									removed = true;
+									stopState?.();
+									stopEvent?.();
+								},
+							});
+						},
+					},
+				}),
+				host(),
+			],
+		});
+		await kernel.activate();
+
+		let notifications = 0;
+		kernel.domainObjects.onSubscriptionsChange(() => {
+			notifications += 1;
+		});
+
+		await kernel.deactivate();
+		expect(removed).toBe(true);
+		expect(notifications).toBe(1);
+		expect(kernel.domainObjects.subscriptions()).toEqual([]);
 	});
 });

@@ -3,7 +3,7 @@ import { getToolFilePath } from "./tool-ui-file-mutation";
 import { basename, resultText, ToolOutputText, truncate } from "./tool-ui-shared";
 import type { ToolCallComponent } from "./tool-call";
 
-export const ReadActivity: ToolCallComponent = ({ args, status }) => {
+export const ReadActivity: ToolCallComponent = ({ args, status, toolCallId }) => {
 	const path = getToolFilePath(args as Record<string, unknown> | undefined);
 	const fileName = path ? basename(path) : undefined;
 
@@ -14,6 +14,7 @@ export const ReadActivity: ToolCallComponent = ({ args, status }) => {
 			doneVerb="Read"
 			object={fileName}
 			status={status}
+			toolCallId={toolCallId}
 		/>
 	);
 };

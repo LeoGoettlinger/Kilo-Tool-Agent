@@ -1,3 +1,4 @@
+import type { ComponentType } from "react";
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
@@ -5,12 +6,13 @@ import { z } from "zod";
 
 import { defineDomainObject } from "../domain-object";
 import { defineObjectType, ref, type ObjectRef } from "../object-type";
-import { defineExtensionPoint } from "../extension-point";
+import { defineExtensionPoint, implementation } from "../extension-point";
 import type { PluginSdk } from "../sdk";
 import { createTestKernelPair, testPlugin } from "../testing";
 import { dragSourceProps, useDropTarget } from "./dnd";
 import {
 	KernelProvider,
+	RenderContribution,
 	useContextKey,
 	useDomainObjectState,
 	useExtensions,
@@ -62,11 +64,11 @@ async function bootProbe(ui = <Probe />) {
 				manifest: hostManifest,
 				definitions,
 				entry: {
-					activate: (sdk: PluginSdk) => {
-						provider = sdk.domainObjects.provide(Counter, {
+					register: (sdk: PluginSdk) => {
+						provider = sdk.domainObjects.provide(Counter, () => ({
 							initialState: { count: 1 },
 							methods: {},
-						});
+						}));
 					},
 				},
 			}),
@@ -75,7 +77,7 @@ async function bootProbe(ui = <Probe />) {
 			testPlugin("acme.host", {
 				manifest: hostManifest,
 				definitions,
-				entry: { activate: () => {} },
+				entry: { register: () => {} },
 			}),
 		],
 	});
@@ -265,5 +267,100 @@ describe("drag and drop hooks", () => {
 		drag(page.getByTestId("target").element(), "drop", dataTransfer);
 
 		expect(onDrop).not.toHaveBeenCalled();
+	});
+});
+
+describe("RenderContribution actor attribution", () => {
+	const PanelPoint = defineExtensionPoint({
+		id: "acme.host/panel",
+		kind: "additive",
+		metadata: z.object({}),
+		implementation: implementation<ComponentType>("renderer"),
+	});
+
+	function CounterPanel() {
+		const count = useDomainObjectState(Counter, selectCount);
+		return <span data-qa-id="panel-count">{count ?? "none"}</span>;
+	}
+
+	function PanelHost() {
+		const panels = useExtensions(PanelPoint);
+		return (
+			<>
+				{panels.map((panel) => (
+					<RenderContribution key={panel.key} contribution={panel} />
+				))}
+			</>
+		);
+	}
+
+	it("attributes domain object subscriptions inside RenderContribution to the contribution", async () => {
+		const panelHostManifest = {
+			domainObjects: [{ id: "counter", home: "main" }],
+			extensionPoints: [{ id: "panel", kind: "additive" }],
+		};
+		const panelDefs = { domainObjects: [Counter], extensionPoints: [PanelPoint] };
+		const guestManifest = {
+			requires: { [Counter.id]: "required", [PanelPoint.id]: "required" },
+			contributes: { extensions: { [PanelPoint.id]: [{ id: "counter-panel" }] } },
+		};
+		const { renderer } = await createTestKernelPair({
+			main: [
+				testPlugin("acme.host", {
+					manifest: panelHostManifest,
+					definitions: panelDefs,
+					entry: {
+						register: (sdk) => {
+							sdk.domainObjects.provide(Counter, () => ({
+								initialState: { count: 7 },
+								methods: {},
+							}));
+						},
+					},
+				}),
+				testPlugin("acme.guest", { manifest: guestManifest, entry: { register: () => {} } }),
+			],
+			renderer: [
+				testPlugin("acme.host", {
+					manifest: panelHostManifest,
+					definitions: panelDefs,
+					entry: { register: () => {} },
+				}),
+				testPlugin("acme.guest", {
+					manifest: guestManifest,
+					entry: {
+						register: (sdk) => {
+							sdk.extensions.implement(PanelPoint, "counter-panel", CounterPanel);
+						},
+					},
+				}),
+			],
+		});
+
+		const { unmount } = render(
+			<KernelProvider kernel={renderer}>
+				<PanelHost />
+			</KernelProvider>,
+		);
+
+		await expect.element(page.getByTestId("panel-count")).toHaveTextContent("7");
+		expect(renderer.domainObjects.subscriptions()).toContainEqual({
+			domainId: Counter.id,
+			subscriber: {
+				kind: "contribution",
+				id: "acme.guest/counter-panel",
+				pointId: PanelPoint.id,
+				pluginId: "acme.guest",
+			},
+			state: true,
+			events: [],
+		});
+
+		unmount();
+		expect(
+			renderer.domainObjects
+				.subscriptions()
+				.filter((sub) => sub.subscriber.id === "acme.guest/counter-panel"),
+		).toEqual([]);
 	});
 });

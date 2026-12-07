@@ -83,8 +83,8 @@ function fakeWorkSessions(folders: readonly string[]) {
 			manifest: workSessionsManifest,
 			definitions: WORK_SESSIONS_DEFINITIONS,
 			entry: {
-				activate: (sdk: PluginSdk) => {
-					provider = sdk.domainObjects.provide(Workspaces, {
+				register: (sdk: PluginSdk) => {
+					provider = sdk.domainObjects.provide(Workspaces, () => ({
 						initialState: { workspaces: [], activeId: null, unavailableFolderIds: [] },
 						methods: {
 							update: unused,
@@ -111,6 +111,7 @@ function fakeWorkSessions(folders: readonly string[]) {
 							rememberNewFolderLocation: ({ path: location }) => {
 								rememberedLocations.push(location);
 							},
+							revealInFileManager: unused,
 							authorize: async ({ path: target }) => {
 								const resolved = realpathOr(target);
 								const folder = folders.find((candidate) =>
@@ -119,7 +120,7 @@ function fakeWorkSessions(folders: readonly string[]) {
 								return folder ? { allowed: true, folder, path: resolved } : { allowed: false };
 							},
 						},
-					});
+					}));
 				},
 			},
 		},
@@ -138,8 +139,8 @@ function fakeShell(toasts: NotificationContent[]) {
 		manifest: shellManifest,
 		definitions: SHELL_DEFINITIONS,
 		entry: {
-			activate: (sdk: PluginSdk) => {
-				sdk.domainObjects.provide(Notifications, {
+			register: (sdk: PluginSdk) => {
+				sdk.domainObjects.provide(Notifications, () => ({
 					initialState: { notices: {} },
 					methods: {
 						toast: (input) => {
@@ -148,7 +149,7 @@ function fakeShell(toasts: NotificationContent[]) {
 						post: unused,
 						dismiss: unused,
 					},
-				});
+				}));
 			},
 		},
 	};
@@ -202,7 +203,7 @@ export async function bootGit(options: BootOptions = {}): Promise<BootedGit> {
 			testPlugin("test.consumer", {
 				manifest: { requires: { "kilo.work-sessions/vcs": "optional" } },
 				entry: {
-					activate: (sdk) => {
+					register: (sdk) => {
 						consumer = sdk;
 					},
 				},

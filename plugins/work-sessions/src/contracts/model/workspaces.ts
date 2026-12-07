@@ -141,6 +141,14 @@ export const Workspaces = defineDomainObject({
 		),
 		/** Offers `path` as the next `newFolderLocation`, after a source made a folder in it. */
 		rememberNewFolderLocation: method(z.object({ path: z.string().min(1) }), z.undefined()),
+		/**
+		 * Shows an existing path inside a workspace folder (rule `inside`) in
+		 * Finder, File Explorer or the file manager, through the host's `kernel/os`.
+		 */
+		revealInFileManager: method(
+			z.object({ path: z.string().min(1) }),
+			z.object({ revealed: z.literal(true) }),
+		),
 	},
 	events: {
 		created: workspaceChangeSchema,

@@ -99,6 +99,9 @@ describe("soloRowHidesItself", () => {
 		expect(soloRowHidesItself("terminal", call("bash", {}, { result: "" }))).toBe(true);
 		expect(soloRowHidesItself("terminal", call("bash", {}, { result: "out" }))).toBe(false);
 		expect(
+			soloRowHidesItself("terminal", call("background_process", {}, { result: "", isError: true })),
+		).toBe(false);
+		expect(
 			soloRowHidesItself(
 				"terminal",
 				call("bash", {}, { status: { type: "incomplete", reason: "cancelled" } as never }),

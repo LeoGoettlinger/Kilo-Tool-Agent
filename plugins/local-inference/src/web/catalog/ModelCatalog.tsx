@@ -79,16 +79,20 @@ const modelCapabilityIndicators = [
 }>;
 
 export function LocalModelCatalog({
+	source,
 	onSelectModel,
 	selectedModelId,
 }: {
+	/** The catalog shown (its contribution key); the first catalog when omitted. */
+	source?: string | undefined;
 	onSelectModel: (model: ModelCatalogEntry) => void;
 	selectedModelId?: string | undefined;
 }) {
 	const client = useLocalInference();
 	const [search, setSearch] = useState("");
+	const [sort, setSort] = useState<CatalogSort>(defaultCatalogSort);
 	const deferredSearch = useDeferredValue(search);
-	const catalogAccess = useCatalogAccess();
+	const catalogAccess = useCatalogAccess(source);
 	const catalog = useQuery(catalogListQueryOptions(client, catalogAccess));
 	const hardware = useQuery({
 		...localInferenceQueryOptions(client, "hardwareProfile"),
@@ -115,12 +119,19 @@ export function LocalModelCatalog({
 		!hardware.isPending &&
 		(needsCatalogSignIn || catalog.isError || catalog.data.models.length === 0);
 	const filteredModels = filterCatalogModels(catalog.data?.models ?? [], deferredSearch);
+	const browsable = !catalog.isPending && !hardware.isPending && !showsFullPaneState;
 
 	return (
 		<div
-			className={cn("@container min-w-0", showsFullPaneState && "flex flex-1 flex-col")}
+			className={cn("@container flex min-w-0 flex-col gap-6", showsFullPaneState && "flex-1")}
 			data-qa-id="local-model-catalog"
 		>
+			{browsable ? (
+				<div className="flex min-w-0 items-center gap-2">
+					<ModelCatalogSearch value={search} onChange={setSearch} />
+					<ModelCatalogSortMenu sort={sort} onSortChange={setSort} />
+				</div>
+			) : null}
 			{catalog.isPending || hardware.isPending ? (
 				<ModelCatalogLoading />
 			) : needsCatalogSignIn ? (
@@ -135,7 +146,7 @@ export function LocalModelCatalog({
 			) : catalog.data.models.length === 0 ? (
 				<ModelCatalogEmpty title={catalogAccess.title} />
 			) : (
-				<>
+				<div className="flex min-w-0 flex-col gap-6">
 					{hardware.data ? (
 						<ModelRecommendations
 							models={catalog.data.models}
@@ -144,15 +155,14 @@ export function LocalModelCatalog({
 							selectedModelId={selectedModelId}
 						/>
 					) : null}
-					<ModelCatalogTable
-						models={filteredModels}
+					<ModelCatalogResults
+						rows={sortCatalogModels(filteredModels, hardware.data, sort)}
 						hardware={hardware.data}
-						search={search}
-						onSearchChange={setSearch}
+						onClear={() => setSearch("")}
 						onSelectModel={onSelectModel}
 						selectedModelId={selectedModelId}
 					/>
-				</>
+				</div>
 			)}
 		</div>
 	);
@@ -205,72 +215,49 @@ function ModelCatalogSearch({
 	);
 }
 
-function ModelCatalogTable({
-	models,
-	hardware,
-	search,
-	onSearchChange,
-	onSelectModel,
-	selectedModelId,
+function ModelCatalogSortMenu({
+	sort,
+	onSortChange,
 }: {
-	models: ModelCatalogEntry[];
-	hardware: LocalInferenceHardwareProfile | undefined;
-	search: string;
-	onSearchChange: (value: string) => void;
-	onSelectModel: (model: ModelCatalogEntry) => void;
-	selectedModelId?: string | undefined;
+	sort: CatalogSort;
+	onSortChange: (sort: CatalogSort) => void;
 }) {
-	const [sort, setSort] = useState<CatalogSort>(defaultCatalogSort);
-	const rows = sortCatalogModels(models, hardware, sort);
 	const activeSortOption =
 		catalogSortOptions.find((option) => option.value === sort) ?? catalogSortOptions[0];
-
 	return (
-		<div className="flex min-w-0 flex-col gap-4">
-			<div className="flex items-center gap-2">
-				<ModelCatalogSearch value={search} onChange={onSearchChange} />
-				<DropdownMenu>
-					<DropdownMenuTrigger
-						render={
-							<Button
-								type="button"
-								variant={sort === defaultCatalogSort ? "outline" : "secondary"}
-								size="icon-sm"
-								aria-label={`Sort models: ${activeSortOption.label}`}
-								className="shrink-0"
-								data-qa-id="model-catalog-sort"
-							/>
-						}
-					>
-						<ListFilterIcon aria-hidden="true" />
-					</DropdownMenuTrigger>
-					<DropdownMenuContent align="end">
-						<DropdownMenuGroup>
-							<DropdownMenuLabel>Sort by</DropdownMenuLabel>
-							<DropdownMenuRadioGroup value={sort}>
-								{catalogSortOptions.map((option) => (
-									<DropdownMenuRadioItem
-										key={option.value}
-										value={option.value}
-										closeOnClick
-										onClick={() => setSort(option.value)}
-									>
-										{option.label}
-									</DropdownMenuRadioItem>
-								))}
-							</DropdownMenuRadioGroup>
-						</DropdownMenuGroup>
-					</DropdownMenuContent>
-				</DropdownMenu>
-			</div>
-			<ModelCatalogResults
-				rows={rows}
-				hardware={hardware}
-				onClear={() => onSearchChange("")}
-				onSelectModel={onSelectModel}
-				selectedModelId={selectedModelId}
-			/>
-		</div>
+		<DropdownMenu>
+			<DropdownMenuTrigger
+				render={
+					<Button
+						type="button"
+						variant={sort === defaultCatalogSort ? "outline" : "secondary"}
+						size="icon-sm"
+						aria-label={`Sort models: ${activeSortOption.label}`}
+						className="shrink-0"
+						data-qa-id="model-catalog-sort"
+					/>
+				}
+			>
+				<ListFilterIcon aria-hidden="true" />
+			</DropdownMenuTrigger>
+			<DropdownMenuContent align="end">
+				<DropdownMenuGroup>
+					<DropdownMenuLabel>Sort by</DropdownMenuLabel>
+					<DropdownMenuRadioGroup value={sort}>
+						{catalogSortOptions.map((option) => (
+							<DropdownMenuRadioItem
+								key={option.value}
+								value={option.value}
+								closeOnClick
+								onClick={() => onSortChange(option.value)}
+							>
+								{option.label}
+							</DropdownMenuRadioItem>
+						))}
+					</DropdownMenuRadioGroup>
+				</DropdownMenuGroup>
+			</DropdownMenuContent>
+		</DropdownMenu>
 	);
 }
 

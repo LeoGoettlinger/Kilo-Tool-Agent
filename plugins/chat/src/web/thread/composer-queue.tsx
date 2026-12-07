@@ -19,6 +19,7 @@ import { Textarea } from "@kilo-desktop/ui/components/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
+import { useSendModifierLabel, useSendMode } from "../composer/send-key";
 import { useMessageQueueControls } from "../runtime/use-message-queue-controls";
 import {
 	COMPOSER_SHELF_LIST_CLASS,
@@ -227,6 +228,17 @@ export const ComposerQueue: FC<{ steerOnEnter: boolean }> = ({ steerOnEnter }) =
 	);
 };
 
+/** The key that sends the first queued prompt now from an empty composer. */
+function SendKeyHint() {
+	const modifier = useSendModifierLabel();
+	return (
+		<>
+			{modifier ? <span aria-hidden>{modifier}</span> : null}
+			<CornerDownLeftIcon aria-hidden className="size-3" />
+		</>
+	);
+}
+
 type QueueItemRowProps = {
 	queueItem: QueueItemState;
 	isFirst: boolean;
@@ -374,9 +386,7 @@ const QueueItemRow: FC<QueueItemRowProps> = ({
 								/>
 							}
 						>
-							{showEnterHint && isFirst ? (
-								<CornerDownLeftIcon aria-hidden className="size-3" />
-							) : null}
+							{showEnterHint && isFirst ? <SendKeyHint /> : null}
 							Send now
 						</QueueItemPrimitive.Steer>
 						{controls ? (
@@ -441,6 +451,7 @@ const QueueItemEditor: FC<QueueItemEditorProps> = ({
 	onCancel,
 }) => {
 	const inputRef = useRef<HTMLTextAreaElement>(null);
+	const sendMode = useSendMode();
 	const canSave = canSaveEmpty || draft.trim().length > 0;
 
 	useEffect(() => {
@@ -459,6 +470,8 @@ const QueueItemEditor: FC<QueueItemEditorProps> = ({
 			return;
 		}
 		if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+			// With ⌘/Ctrl+Enter to send, plain Enter adds a line here as in the composer.
+			if (sendMode === "ctrlEnter" && !event.ctrlKey && !event.metaKey) return;
 			event.preventDefault();
 			if (canSave) onSave();
 		}

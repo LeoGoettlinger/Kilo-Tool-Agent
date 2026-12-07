@@ -77,10 +77,10 @@ const windowTarget = { windowId: z.string().min(1).optional() };
 
 /**
  * Where each window is, and requests to move one: navigate, open a settings
- * section, go home, open a dialog. Callable from main or a window, so a main
- * process tool can "open my settings" without its own event. Windows apply
- * the request (`navigate-requested`, `dialog-requested`) and report where
- * they are.
+ * section, go home, open a dialog or a take-over. Callable from main or a
+ * window, so a main process tool can "open my settings" without its own
+ * event. Windows apply the request (`navigate-requested`, `dialog-requested`,
+ * `takeover-requested`) and report where they are.
  */
 export const Navigation = defineDomainObject({
 	id: "kilo.shell/navigation",
@@ -93,14 +93,35 @@ export const Navigation = defineDomainObject({
 			z.object({ path: z.string(), search: searchSchema.optional(), ...windowTarget }),
 			nothing,
 		),
-		/** `section` is a `kilo.shell/settings-section` contribution key; Settings' first section without one. */
-		openSettings: method(z.object({ section: z.string().optional(), ...windowTarget }), nothing),
+		/**
+		 * `section` is a `kilo.shell/settings-section` contribution key; Settings' first section
+		 * without one. `setting`, a `kilo.shell/setting` contribution key on that section, is
+		 * scrolled to and highlighted.
+		 */
+		openSettings: method(
+			z.object({
+				section: z.string().optional(),
+				setting: z.string().optional(),
+				...windowTarget,
+			}),
+			nothing,
+		),
 		goHome: method(z.object(windowTarget), nothing),
 		/** Opens a `kilo.shell/dialog` contribution (its key), with `input` for it. */
 		openDialog: method(
 			z.object({ dialog: z.string().min(1), input: z.unknown().optional(), ...windowTarget }),
 			nothing,
 		),
+		/**
+		 * Shows a `kilo.shell/takeover` contribution (its key) over the whole
+		 * window, with `input` for it, in place of any take-over already shown.
+		 */
+		openTakeover: method(
+			z.object({ takeover: z.string().min(1), input: z.unknown().optional(), ...windowTarget }),
+			nothing,
+		),
+		/** Closes the window's take-over, if one is shown. */
+		closeTakeover: method(z.object(windowTarget), nothing),
 		/** A window says where it is now; kilo.shell's own windows only. */
 		reportLocation: method(windowLocationSchema, nothing),
 	},
@@ -115,6 +136,12 @@ export const Navigation = defineDomainObject({
 			dialog: z.string(),
 			input: z.unknown().optional(),
 		}),
+		"takeover-requested": z.object({
+			windowId: z.string(),
+			takeover: z.string(),
+			input: z.unknown().optional(),
+		}),
+		"takeover-close-requested": z.object({ windowId: z.string() }),
 	},
 });
 
@@ -137,7 +164,10 @@ const notificationContentSchema = z.object({
 });
 export type NotificationContent = z.input<typeof notificationContentSchema>;
 
-export const noticeSchema = notificationContentSchema.extend({
+/** Longer text a notice shows collapsed under its description, such as a process's own output. */
+const noticeDetailSchema = z.object({ detail: z.string().optional() });
+
+export const noticeSchema = notificationContentSchema.extend(noticeDetailSchema.shape).extend({
 	id: z.string(),
 	/** The plugin that posted it. */
 	pluginId: z.string(),
@@ -160,7 +190,9 @@ export const Notifications = defineDomainObject({
 		toast: method(notificationContentSchema.extend(windowTarget), nothing),
 		/** Posts a notice, or replaces the caller's notice with the same `id`; returns its id. */
 		post: method(
-			notificationContentSchema.extend({ id: z.string().min(1).optional() }),
+			notificationContentSchema
+				.extend(noticeDetailSchema.shape)
+				.extend({ id: z.string().min(1).optional() }),
 			z.string(),
 		),
 		dismiss: method(z.object({ id: z.string().min(1) }), nothing),
@@ -230,6 +262,18 @@ export const Legal = defineDomainObject({
 	},
 });
 
+/**
+ * This window's shell runtime: binds the native app menu, routes navigation
+ * requests and deep links into the window router, and posts server-failure notices.
+ */
+export const ShellWindow = defineDomainObject({
+	id: "kilo.shell/window",
+	home: "renderer",
+	description:
+		"This window's shell runtime (menu, navigation, deep links, and server status notices).",
+	state: z.object({}),
+});
+
 export const SHELL_DOMAIN_OBJECTS = [
 	Appearance,
 	Theme,
@@ -237,4 +281,5 @@ export const SHELL_DOMAIN_OBJECTS = [
 	Notifications,
 	Onboarding,
 	Legal,
+	ShellWindow,
 ];

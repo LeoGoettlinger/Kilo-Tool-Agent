@@ -68,14 +68,14 @@ function host(extra: Record<string, unknown> = {}) {
 			...extra,
 		},
 		definitions: { extensionPoints: ALL_POINTS },
-		entry: { activate: () => {} },
+		entry: { register: () => {} },
 	});
 }
 
 function guest(id: string, extensions: Record<string, unknown[]>, activate = () => {}) {
 	return testPlugin(id, {
 		manifest: { contributes: { extensions } },
-		entry: { activate },
+		entry: { register: activate },
 	});
 }
 

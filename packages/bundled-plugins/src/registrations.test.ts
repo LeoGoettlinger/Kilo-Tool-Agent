@@ -14,7 +14,7 @@ const manifest = (id: string, extra: Record<string, unknown> = {}) => ({
 
 describe("withEntries", () => {
 	it("attaches each process's entry to its bundled plugin by id", () => {
-		const entry = definePlugin({ activate: () => {} });
+		const entry = definePlugin({ register: () => {} });
 		const plugins: BundledPlugin[] = [
 			{ manifest: manifest("acme.a") },
 			{ manifest: manifest("acme.b") },
@@ -42,7 +42,7 @@ describe("withEntries", () => {
 	});
 
 	it("refuses an entry for a plugin that is not bundled", () => {
-		expect(() => withEntries({ "acme.ghost": definePlugin({ activate: () => {} }) }, [])).toThrow(
+		expect(() => withEntries({ "acme.ghost": definePlugin({ register: () => {} }) }, [])).toThrow(
 			/acme\.ghost/,
 		);
 	});

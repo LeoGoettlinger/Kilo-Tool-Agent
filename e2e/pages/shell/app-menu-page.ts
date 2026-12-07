@@ -33,7 +33,7 @@ export class AppMenuPage {
 			settings?.click();
 		});
 		await expectElementToBeVisible(
-			getLocatorByTestId("settings-back"),
+			getLocatorByTestId("settings-close"),
 			"Choosing Settings… in the app menu should open Settings",
 		);
 	}

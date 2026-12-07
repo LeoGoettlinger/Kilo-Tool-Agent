@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import { chatPaneObject } from "../../contracts";
+import { WorkSessionsWindow } from "@kilo-desktop/plugin-work-sessions/contracts";
+import { testWebEntry } from "@kilo-desktop/plugin-work-sessions/testing";
+
+import { chatPaneObject, Drafts } from "../../contracts";
 import type { RecordedRequest } from "../../test/fake-kilo-server";
 import { renderChat } from "../../test/render-chat";
 
@@ -196,5 +199,60 @@ describe("the New Session page's composer", () => {
 
 		await vi.waitFor(() => expect(host.starter.open).toHaveBeenCalledWith("wses_new_1"));
 		expect(host.workSessions.calls.create).toHaveBeenCalledWith({ workspaceId: null });
+	});
+
+	it("keeps a draft across visiting another session and returning, and clears it once sent", async () => {
+		const host = await renderChat({ workSessionsWeb: testWebEntry });
+		const window = host.host.renderer.kernelSdk.domainObjects.get(WorkSessionsWindow)!;
+		const drafts = host.host.main.kernelSdk.domainObjects.get(Drafts)!;
+		const starterInput = () =>
+			page.getByTestId("kilo-session-starter").getByTestId("kilo-composer-input");
+
+		await window.methods.closeWorkSession(undefined);
+		await expect.element(starterInput()).toBeVisible();
+		await userEvent.fill(starterInput(), "Plan the migration");
+		await expect.poll(() => drafts.getState().newSession).toBe("Plan the migration");
+
+		// Visit another session (unmounting the New Session page) and write its own draft.
+		await window.methods.openWorkSession({ workSessionId: "wses_1" });
+		await expect.element(page.getByTestId("kilo-session-starter")).not.toBeInTheDocument();
+		await userEvent.fill(page.getByTestId("kilo-composer-input"), "Other session draft");
+		await expect
+			.poll(() => drafts.getState().drafts.wses_1?.panes?.pane_agent)
+			.toBe("Other session draft");
+
+		// Return to the New Session page: the prompt is still there and editable.
+		await window.methods.closeWorkSession(undefined);
+		await expect.element(starterInput()).toHaveTextContent("Plan the migration");
+		await userEvent.click(starterInput());
+		await userEvent.keyboard("{ControlOrMeta>}a{/ControlOrMeta}Plan the migration step by step");
+		await expect.element(starterInput()).toHaveTextContent("Plan the migration step by step");
+		await expect.poll(() => drafts.getState().newSession).toBe("Plan the migration step by step");
+
+		// Sending clears the draft so the next visit starts empty.
+		await page.getByTestId("kilo-session-starter").getByTestId("kilo-composer-send").click();
+		await expect.poll(() => drafts.getState().newSession).toBeUndefined();
+		await expect.element(page.getByTestId("kilo-session-starter")).not.toBeInTheDocument();
+
+		await window.methods.closeWorkSession(undefined);
+		await expect.element(starterInput()).toHaveTextContent("");
+	});
+
+	it("drops the draft when cleared before leaving the New Session page", async () => {
+		const host = await renderChat({ workSessionsWeb: testWebEntry });
+		const window = host.host.renderer.kernelSdk.domainObjects.get(WorkSessionsWindow)!;
+		const starterInput = () =>
+			page.getByTestId("kilo-session-starter").getByTestId("kilo-composer-input");
+
+		await window.methods.closeWorkSession(undefined);
+		await expect.element(starterInput()).toBeVisible();
+		await userEvent.fill(starterInput(), "Never mind");
+		await userEvent.click(starterInput());
+		await userEvent.keyboard("{ControlOrMeta>}a{/ControlOrMeta}{Backspace}");
+		await expect.element(starterInput()).toHaveTextContent("");
+
+		await window.methods.openWorkSession({ workSessionId: "wses_1" });
+		await window.methods.closeWorkSession(undefined);
+		await expect.element(starterInput()).toHaveTextContent("");
 	});
 });

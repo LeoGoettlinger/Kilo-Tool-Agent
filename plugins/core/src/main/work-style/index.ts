@@ -52,7 +52,7 @@ export function activateWorkStyle(sdk: PluginSdk, options: WorkStyleOptions): vo
 	let applied: AppliedWorkStyle | null = null;
 	let applying: Promise<unknown> = Promise.resolve();
 
-	const workStyle = sdk.domainObjects.provide(KiloWorkStyle, {
+	const workStyle = sdk.domainObjects.provide(KiloWorkStyle, () => ({
 		initialState: { style: null },
 		methods: {
 			conflicts: async (_input, caller) => {
@@ -71,7 +71,7 @@ export function activateWorkStyle(sdk: PluginSdk, options: WorkStyleOptions): vo
 				return run;
 			},
 		},
-	});
+	}));
 
 	/** Kilo's own message (a read-only config, say) is what the person needs to fix it. */
 	function explainFailure(error: unknown): never {

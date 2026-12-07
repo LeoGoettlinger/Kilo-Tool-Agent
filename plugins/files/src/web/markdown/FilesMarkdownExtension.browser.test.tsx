@@ -2,16 +2,27 @@ import { createElement, type ComponentProps } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
+import { testPlugin } from "@kilo-desktop/kernel/testing";
 import {
 	MarkdownExtension,
 	type ChatMarkdownContext,
 	type MarkdownExtensionImplementation,
 } from "@kilo-desktop/plugin-chat/contracts";
+import {
+	ResourceAction,
+	singleResource,
+	type ResourceActionTarget,
+} from "@kilo-desktop/plugin-work-sessions/contracts";
 import { MarkdownAnchor, MarkdownContent } from "@kilo-desktop/ui/components/markdown-content";
 
 import type { FileLinkResolution } from "../../contracts/models.js";
 import { FILE_OBJECT_TYPE, FILES_PANE_KIND } from "../../contracts/panes.js";
-import { bootFilesHost, WORK_SESSION_ID, type FilesHost } from "../../test/files-host.js";
+import {
+	bootFilesHost,
+	WORK_SESSION_ID,
+	type FilesHost,
+	type FilesHostOptions,
+} from "../../test/files-host.js";
 import type { DocumentMethods } from "../documents.js";
 
 const CONTEXT: ChatMarkdownContext = {
@@ -34,8 +45,11 @@ function extensionOf(host: FilesHost) {
 	return implementation(CONTEXT);
 }
 
-async function boot(documents: Partial<DocumentMethods>) {
-	return bootFilesHost({ documents, folders: CONTEXT.workspaceFolders });
+async function boot(
+	documents: Partial<DocumentMethods>,
+	options: Omit<FilesHostOptions, "documents" | "folders"> = {},
+) {
+	return bootFilesHost({ ...options, documents, folders: CONTEXT.workspaceFolders });
 }
 
 const opened = (path: string) => ({
@@ -234,6 +248,257 @@ describe("kilo.files' markdown extension", () => {
 				)
 				.toBeVisible();
 			expect(host.openedObjects).toEqual([]);
+		});
+	});
+
+	describe("right-clicking a file link", () => {
+		function resourceActionsPlugin(
+			onReveal: (target: ResourceActionTarget) => void,
+			onCopyPath: (target: ResourceActionTarget) => void,
+		) {
+			return testPlugin("test.resource-actions", {
+				manifest: {
+					contributes: {
+						extensions: {
+							"kilo.work-sessions/resource-action": [
+								{ id: "reveal-in-file-manager", title: "Show in Finder", group: "open", order: 20 },
+								{ id: "copy-path", title: "Copy path", group: "path", order: 10 },
+							],
+						},
+					},
+				},
+				entry: {
+					register: (sdk) => {
+						sdk.extensions.implement(ResourceAction, "reveal-in-file-manager", {
+							appliesTo: (target) => singleResource(target)?.ref.type === FILE_OBJECT_TYPE,
+							run: (target) => onReveal(target),
+						});
+						sdk.extensions.implement(ResourceAction, "copy-path", {
+							appliesTo: (target) => singleResource(target)?.ref.type === FILE_OBJECT_TYPE,
+							run: (target) => onCopyPath(target),
+						});
+					},
+				},
+			});
+		}
+
+		async function rightClickChip(): Promise<void> {
+			const chip = page.getByTestId("markdown-file-link");
+			await expect.element(chip).toBeVisible();
+			const element = chip.element();
+			const { left, top } = element.getBoundingClientRect();
+			element.dispatchEvent(
+				new MouseEvent("contextmenu", {
+					bubbles: true,
+					cancelable: true,
+					button: 2,
+					clientX: left + 8,
+					clientY: top + 8,
+				}),
+			);
+		}
+
+		it("renders resource actions in groups and opens the resolved file in an external editor", async () => {
+			const onReveal = vi.fn();
+			const onCopyPath = vi.fn();
+			const openExternalEditor = vi.fn(async () => ({ opened: true as const }));
+			const insertMention = vi.fn();
+			const host = await boot(
+				{
+					listExternalEditors: async () => ({ editors: ["vscode", "cursor"] }),
+					openExternalEditor,
+					resolveFileLink: async () => ({
+						kind: "matches",
+						paths: ["packages/app/src/index.ts"],
+						truncated: false,
+					}),
+				},
+				{
+					insertMention,
+					renderer: [resourceActionsPlugin(onReveal, onCopyPath)],
+				},
+			);
+
+			host.render(<MarkdownContent text={"`src/index.ts`"} extensions={[extensionOf(host)]} />);
+
+			await rightClickChip();
+			await expect.element(page.getByTestId("markdown-file-link-menu")).toBeVisible();
+			await expect.element(page.getByTestId("markdown-file-link-menu-open")).toBeVisible();
+			await expect
+				.element(page.getByTestId("markdown-file-link-menu-reveal-in-file-manager"))
+				.toBeVisible();
+			await expect.element(page.getByTestId("markdown-file-link-menu-add-to-chat")).toBeVisible();
+			await expect.element(page.getByTestId("markdown-file-link-menu-copy-path")).toBeVisible();
+
+			await page.getByTestId("markdown-file-link-menu-open-with").click();
+			await page.getByTestId("markdown-file-link-menu-open-with-vscode").click();
+
+			await vi.waitFor(() =>
+				expect(openExternalEditor).toHaveBeenCalledWith({
+					workspaceDirectory: "/workspace/project",
+					relativePath: "packages/app/src/index.ts",
+					editor: "vscode",
+				}),
+			);
+		});
+
+		it("reveals the resolved file from the context menu", async () => {
+			const onReveal = vi.fn();
+			const onCopyPath = vi.fn();
+			const host = await boot(
+				{
+					resolveFileLink: async () => ({
+						kind: "matches",
+						paths: ["nested/handoff/anaconda_agent_handoff.zip"],
+						truncated: false,
+					}),
+				},
+				{ renderer: [resourceActionsPlugin(onReveal, onCopyPath)] },
+			);
+
+			host.render(
+				<MarkdownContent
+					text="[anaconda_agent_handoff.zip](handoff/anaconda_agent_handoff.zip)"
+					extensions={[extensionOf(host)]}
+				/>,
+			);
+
+			await rightClickChip();
+			await page.getByTestId("markdown-file-link-menu-reveal-in-file-manager").click();
+
+			await vi.waitFor(() =>
+				expect(onReveal).toHaveBeenCalledWith({
+					workSessionId: WORK_SESSION_ID,
+					resources: [
+						{
+							ref: {
+								type: FILE_OBJECT_TYPE,
+								id: "/workspace/project/nested/handoff/anaconda_agent_handoff.zip",
+							},
+						},
+					],
+				}),
+			);
+		});
+
+		it("opens the candidate picker before running a resource action on an ambiguous link", async () => {
+			const onReveal = vi.fn();
+			const onCopyPath = vi.fn();
+			const host = await boot(
+				{
+					resolveFileLink: async () => ({
+						kind: "matches",
+						paths: ["a/src/kilo-plugin/index.ts", "b/src/kilo-plugin/index.ts"],
+						truncated: false,
+					}),
+				},
+				{ renderer: [resourceActionsPlugin(onReveal, onCopyPath)] },
+			);
+
+			host.render(
+				<MarkdownContent text={"`src/kilo-plugin/index.ts`"} extensions={[extensionOf(host)]} />,
+			);
+
+			await rightClickChip();
+			await page.getByTestId("markdown-file-link-menu-reveal-in-file-manager").click();
+			await page.getByTestId("file-link-candidate-b/src/kilo-plugin/index.ts").click();
+
+			await vi.waitFor(() =>
+				expect(onReveal).toHaveBeenCalledWith({
+					workSessionId: WORK_SESSION_ID,
+					resources: [
+						{
+							ref: {
+								type: FILE_OBJECT_TYPE,
+								id: "/workspace/project/b/src/kilo-plugin/index.ts",
+							},
+						},
+					],
+				}),
+			);
+		});
+
+		it("falls back to the literal path for path-group actions when a file is missing, while reporting not found for others", async () => {
+			const onReveal = vi.fn();
+			const onCopyPath = vi.fn();
+			const host = await boot(
+				{
+					resolveFileLink: async () => ({ kind: "none", paths: [], truncated: false }),
+				},
+				{ renderer: [resourceActionsPlugin(onReveal, onCopyPath)] },
+			);
+
+			host.render(
+				<MarkdownContent
+					text="[missing.zip](missing/missing.zip)"
+					extensions={[extensionOf(host)]}
+				/>,
+			);
+
+			await rightClickChip();
+			await page.getByTestId("markdown-file-link-menu-copy-path").click();
+			await vi.waitFor(() =>
+				expect(onCopyPath).toHaveBeenCalledWith({
+					workSessionId: WORK_SESSION_ID,
+					resources: [
+						{ ref: { type: FILE_OBJECT_TYPE, id: "/workspace/project/missing/missing.zip" } },
+					],
+				}),
+			);
+
+			await rightClickChip();
+			await page.getByTestId("markdown-file-link-menu-reveal-in-file-manager").click();
+			await expect
+				.element(page.getByText("File not found: missing/missing.zip", { exact: true }))
+				.toBeVisible();
+			expect(onReveal).not.toHaveBeenCalled();
+		});
+
+		it("omits the context menu when no resource actions apply", async () => {
+			const host = await boot({
+				listExternalEditors: async () => ({ editors: [] }),
+				resolveFileLink: async ({ relativePath }) => exactAt(relativePath),
+			});
+
+			host.render(<MarkdownContent text={"`docs/TESTING.md`"} extensions={[extensionOf(host)]} />);
+
+			await rightClickChip();
+			await expect.element(page.getByTestId("markdown-file-link-menu")).not.toBeInTheDocument();
+		});
+
+		it("shows Open with when a chip mounts before external editor discovery completes", async () => {
+			let resolveEditors!: (value: { editors: ("vscode" | "cursor")[] }) => void;
+			const editorsPromise = new Promise<{ editors: ("vscode" | "cursor")[] }>((resolve) => {
+				resolveEditors = resolve;
+			});
+			const openExternalEditor = vi.fn(async () => ({ opened: true as const }));
+			const host = await boot({
+				listExternalEditors: () => editorsPromise,
+				openExternalEditor,
+				resolveFileLink: async ({ relativePath }) => exactAt(relativePath),
+			});
+
+			host.render(<MarkdownContent text={"`docs/TESTING.md`"} extensions={[extensionOf(host)]} />);
+
+			// Before discovery resolves, no resource actions apply.
+			await rightClickChip();
+			await expect.element(page.getByTestId("markdown-file-link-menu")).not.toBeInTheDocument();
+
+			resolveEditors({ editors: ["vscode"] });
+			await vi.waitFor(async () => {
+				await rightClickChip();
+				await expect.element(page.getByTestId("markdown-file-link-menu-open-with")).toBeVisible();
+			});
+
+			await page.getByTestId("markdown-file-link-menu-open-with").click();
+			await page.getByTestId("markdown-file-link-menu-open-with-vscode").click();
+			await vi.waitFor(() =>
+				expect(openExternalEditor).toHaveBeenCalledWith({
+					workspaceDirectory: "/workspace/project",
+					relativePath: "docs/TESTING.md",
+					editor: "vscode",
+				}),
+			);
 		});
 	});
 });

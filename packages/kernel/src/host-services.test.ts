@@ -10,7 +10,7 @@ describe("mainHost", () => {
 		const storage = { dir: "/data/acme.app", kv: () => ({}) };
 		const kernel = createMainKernel({
 			host: createTestHost(),
-			registrations: [testPlugin("acme.app", { entry: { activate: () => {} } })],
+			registrations: [testPlugin("acme.app", { entry: { register: () => {} } })],
 			hostServices: () => ({ storage }),
 		});
 		await kernel.start();
@@ -22,7 +22,7 @@ describe("mainHost", () => {
 		const kernel = createRendererKernel({
 			windowId: "w1",
 			platform: "mac",
-			registrations: [testPlugin("acme.app", { entry: { activate: () => {} } })],
+			registrations: [testPlugin("acme.app", { entry: { register: () => {} } })],
 		});
 		await kernel.activate();
 

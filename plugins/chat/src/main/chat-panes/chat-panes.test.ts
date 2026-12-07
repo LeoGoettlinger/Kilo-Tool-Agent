@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { ref } from "@kilo-desktop/kernel";
 import { Chat } from "@kilo-desktop/plugin-core/contracts";
@@ -12,13 +12,14 @@ import {
 
 import {
 	AGENT_PANE_KIND,
+	AutoApprove,
 	chatPaneObject,
 	SUBAGENT_PANE_KIND,
 	subagentPaneId,
 	subagentPaneMetadata,
 } from "../../contracts";
 import { agentPane, workSession } from "../../test/fake-work-sessions";
-import { bootChatMain, chat, settle } from "../test-boot";
+import { bootChatMain, chat, request, settle, signInToolPlugin } from "../test-boot";
 import { chatPaneStatus } from "./index";
 
 /** A saved pane layout (kilo.work-sessions' canvas format): one group per entry, its first tab shown. */
@@ -188,6 +189,192 @@ describe("pane status", () => {
 			pane_b: "attention",
 			"subagent:ses_child": "busy",
 		});
+	});
+
+	it("does not flash attention on the pane tab while auto mode answers a permission", async () => {
+		const { core, chatSdk, workSessions, statuses } = await boot();
+		const autoApprove = chatSdk.domainObjects.get(AutoApprove)!;
+		await autoApprove.methods.setMode({ mode: "auto" });
+		core.setStatus("ses_a", "busy");
+		core.setStatus("ses_child", "busy");
+		await settle();
+		workSessions!.calls.update.mockClear();
+
+		core.requests.set("ses_a", [request("per_auto", "ses_a")]);
+		core.requests.set("ses_child", [request("per_child_auto", "ses_child")]);
+		core.setActivity("ses_a", { pendingPermissionIds: ["per_auto"] });
+		core.ask("ses_a", "per_auto");
+		core.setActivity("ses_child", { pendingPermissionIds: ["per_child_auto"] });
+		core.ask("ses_child", "per_child_auto");
+		await settle();
+		core.setActivity("ses_a", { pendingPermissionIds: [] });
+		core.resolve("ses_a", "per_auto");
+		core.setActivity("ses_child", { pendingPermissionIds: [] });
+		core.resolve("ses_child", "per_child_auto");
+		await settle();
+
+		expect(workSessions!.calls.update.mock.calls.some(([arg]) => arg.status === "attention")).toBe(
+			false,
+		);
+		expect(statuses()).toMatchObject({ pane_a: "busy", "subagent:ses_child": "busy" });
+	});
+
+	it("shows attention in auto mode when a permission needs a person or auto-approve fails", async () => {
+		const { core, chatSdk, statuses } = await boot();
+		const autoApprove = chatSdk.domainObjects.get(AutoApprove)!;
+		await autoApprove.methods.setMode({ mode: "auto" });
+		core.setStatus("ses_a", "busy");
+		await settle();
+
+		// Sandbox escalation must reach the person.
+		core.requests.set("ses_a", [
+			request("per_sandbox", "ses_a", { metadata: { sandboxEscalation: true } }),
+		]);
+		core.setActivity("ses_a", { pendingPermissionIds: ["per_sandbox"] });
+		core.ask("ses_a", "per_sandbox");
+		await settle();
+		expect(statuses().pane_a).toBe("attention");
+		core.setActivity("ses_a", { pendingPermissionIds: [] });
+		core.resolve("ses_a", "per_sandbox");
+		await settle();
+		expect(statuses().pane_a).toBe("busy");
+
+		// Failed auto-approve reply reveals attention immediately.
+		core.failReplies = true;
+		core.requests.set("ses_a", [request("per_fail", "ses_a")]);
+		core.setActivity("ses_a", { pendingPermissionIds: ["per_fail"] });
+		core.ask("ses_a", "per_fail");
+		await settle();
+		expect(statuses().pane_a).toBe("attention");
+	});
+
+	it("reveals attention when switching from auto to manual while a permission is pending", async () => {
+		const { core, chatSdk, statuses } = await boot();
+		const autoApprove = chatSdk.domainObjects.get(AutoApprove)!;
+		await autoApprove.methods.setMode({ mode: "auto" });
+		core.setStatus("ses_a", "busy");
+		await settle();
+
+		let finishRead = () => {};
+		core.readGate = new Promise<void>((resolve) => (finishRead = resolve));
+		core.requests.set("ses_a", [request("per_hold", "ses_a")]);
+		core.setActivity("ses_a", { pendingPermissionIds: ["per_hold"] });
+		core.ask("ses_a", "per_hold");
+		await settle();
+		expect(statuses().pane_a).toBe("busy");
+
+		await autoApprove.methods.setMode({ mode: "manual" });
+		await settle();
+		expect(statuses().pane_a).toBe("attention");
+		finishRead();
+		await settle();
+	});
+
+	it("reveals non-sign-in permissions when switching auto to manual while signed out with sign-in tools", async () => {
+		const { core, chatSdk, workSessions } = await bootChatMain({
+			chats: [
+				chat("ses_a", {
+					activity: { status: "busy", pendingPermissionIds: [], pendingQuestionIds: [] },
+				}),
+			],
+			signedIn: false,
+			plugins: [signInToolPlugin()],
+			workSessions: {
+				workSessions: [workSession({ id: "ws_1", chatIds: ["ses_a"] })],
+				panes: {
+					ws_1: record(agentPane({ id: "pane_a", object: chatPaneObject("ses_a"), ordinal: 1 })),
+				},
+			},
+		});
+		const statusOf = () =>
+			workSessions!.panesOf("ws_1").panes.find((p) => p.id === "pane_a")?.status ?? null;
+		const autoApprove = chatSdk.domainObjects.get(AutoApprove)!;
+		await autoApprove.methods.setMode({ mode: "auto" });
+		await settle();
+
+		// Hold a bash request while in auto mode (readGate keeps auto-approve from answering yet).
+		let finishRead = () => {};
+		core.readGate = new Promise<void>((resolve) => (finishRead = resolve));
+		core.requests.set("ses_a", [request("per_bash", "ses_a")]);
+		core.setActivity("ses_a", { pendingPermissionIds: ["per_bash"] });
+		await settle();
+		expect(statusOf()).toBe("busy");
+
+		// Switch to manual while still signed out: policy narrows from "auto" to "sign-in-only".
+		await autoApprove.methods.setMode({ mode: "manual" });
+		finishRead();
+		await settle();
+		expect(statusOf()).toBe("attention");
+	});
+
+	it("reveals held permissions immediately when signing in disables sign-in auto-approve", async () => {
+		const { core, workSessions } = await bootChatMain({
+			chats: [
+				chat("ses_a", {
+					activity: { status: "busy", pendingPermissionIds: [], pendingQuestionIds: [] },
+				}),
+			],
+			signedIn: false,
+			plugins: [signInToolPlugin()],
+			workSessions: {
+				workSessions: [workSession({ id: "ws_1", chatIds: ["ses_a"] })],
+				panes: {
+					ws_1: record(agentPane({ id: "pane_a", object: chatPaneObject("ses_a"), ordinal: 1 })),
+				},
+			},
+		});
+		const statusOf = () =>
+			workSessions!.panesOf("ws_1").panes.find((p) => p.id === "pane_a")?.status ?? null;
+
+		let finishRead = () => {};
+		core.readGate = new Promise<void>((resolve) => (finishRead = resolve));
+		core.requests.set("ses_a", [
+			request("per_signin", "ses_a", { toolKey: "kilo.terminal/open_terminal" }),
+		]);
+		core.setActivity("ses_a", { pendingPermissionIds: ["per_signin"] });
+		await settle();
+		expect(statusOf()).toBe("busy");
+
+		// Signing in disables sign-in auto-approve and must re-sync panes immediately.
+		core.sdk!.context.set("signedIn", true);
+		await settle();
+		expect(statusOf()).toBe("attention");
+		finishRead();
+		await settle();
+	});
+
+	it("skips pane-less chats and coalesces concurrent permissionRequests reads per chat", async () => {
+		const { core, chatSdk } = await bootChatMain({
+			chats: [
+				chat("ses_open", {
+					activity: { status: "busy", pendingPermissionIds: [], pendingQuestionIds: [] },
+				}),
+				chat("ses_unopened", {
+					activity: { status: "busy", pendingPermissionIds: [], pendingQuestionIds: [] },
+				}),
+			],
+			workSessions: {
+				workSessions: [workSession({ id: "ws_1", chatIds: ["ses_open"] })],
+				panes: {
+					ws_1: record(
+						agentPane({ id: "pane_open", object: chatPaneObject("ses_open"), ordinal: 1 }),
+					),
+				},
+			},
+		});
+		const autoApprove = chatSdk.domainObjects.get(AutoApprove)!;
+		await autoApprove.methods.setMode({ mode: "auto" });
+		await settle();
+
+		const spy = vi.spyOn(core.requests, "get");
+
+		core.requests.set("ses_open", [request("per_1", "ses_open"), request("per_2", "ses_open")]);
+		core.requests.set("ses_unopened", [request("per_bg", "ses_unopened")]);
+		core.setActivity("ses_open", { pendingPermissionIds: ["per_1", "per_2"] });
+		core.setActivity("ses_unopened", { pendingPermissionIds: ["per_bg"] });
+		await settle();
+
+		expect(spy.mock.calls.map(([id]) => id)).toEqual(["ses_open"]);
 	});
 
 	it("leaves a draft agent pane unbadged by the work session's closed chat", async () => {

@@ -1,0 +1,120 @@
+name: Publish Signed Packages
+
+on:
+  workflow_call:
+    outputs:
+      mac:
+        value: ${{ jobs.verified.outputs.mac }}
+      windows:
+        value: ${{ jobs.verified.outputs.windows }}
+      windows_arm64:
+        value: ${{ jobs.verified.outputs.windows_arm64 }}
+      linux:
+        value: ${{ jobs.verified.outputs.linux }}
+      linux_arm64:
+        value: ${{ jobs.verified.outputs.linux_arm64 }}
+    inputs:
+      release_track:
+        description: Publishable release track (preview or stable)
+        required: true
+        type: string
+      release_version:
+        description: Explicit Stable version; empty for Preview
+        required: false
+        type: string
+      preview_build_time:
+        description: Shared UTC build time used to version every Preview artifact
+        required: false
+        type: string
+      fail_fast:
+        description: Cancel remaining matrix legs when one fails
+        required: true
+        type: boolean
+      generate_sbom:
+        description: Upload the packaged apps for SBOM generation
+        required: true
+        type: boolean
+
+jobs:
+  mac_sts:
+    uses: ./.github/workflows/publish_macos_sts.yml
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      release_track: ${{ inputs.release_track }}
+      release_version: ${{ inputs.release_version }}
+      preview_build_time: ${{ inputs.preview_build_time }}
+      generate_sbom: ${{ inputs.generate_sbom }}
+
+  sentry_sts:
+    uses: ./.github/workflows/publish_sentry_sts.yml
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      release_track: ${{ inputs.release_track }}
+      release_version: ${{ inputs.release_version }}
+      preview_build_time: ${{ inputs.preview_build_time }}
+      fail_fast: ${{ inputs.fail_fast }}
+      generate_sbom: ${{ inputs.generate_sbom }}
+
+  smoke_mac:
+    needs: [mac_sts]
+    if: ${{ !cancelled() && needs.mac_sts.outputs.mac != '' }}
+    uses: ./.github/workflows/smoke_release_candidate.yml
+    permissions:
+      actions: read
+      contents: read
+    with:
+      runner: blacksmith-6vcpu-macos-latest
+      release_track: ${{ inputs.release_track }}
+      artifact_pin: ${{ needs.mac_sts.outputs.mac }}
+
+  smoke_windows:
+    needs: [sentry_sts]
+    if: ${{ !cancelled() && needs.sentry_sts.outputs.windows != '' }}
+    uses: ./.github/workflows/smoke_release_candidate.yml
+    permissions:
+      actions: read
+      contents: read
+    with:
+      runner: blacksmith-8vcpu-windows-2025
+      release_track: ${{ inputs.release_track }}
+      artifact_pin: ${{ needs.sentry_sts.outputs.windows }}
+
+  smoke_windows_arm64:
+    needs: [sentry_sts]
+    if: ${{ !cancelled() && needs.sentry_sts.outputs.windows_arm64 != '' }}
+    uses: ./.github/workflows/smoke_release_candidate.yml
+    permissions:
+      actions: read
+      contents: read
+    with:
+      runner: windows-11-vs2026-arm
+      release_track: ${{ inputs.release_track }}
+      artifact_pin: ${{ needs.sentry_sts.outputs.windows_arm64 }}
+
+  verified:
+    needs: [mac_sts, sentry_sts, smoke_mac, smoke_windows, smoke_windows_arm64]
+    if: ${{ !cancelled() }}
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    permissions: {}
+    outputs:
+      mac: ${{ steps.pins.outputs.mac }}
+      windows: ${{ steps.pins.outputs.windows }}
+      windows_arm64: ${{ steps.pins.outputs.windows_arm64 }}
+      linux: ${{ steps.pins.outputs.linux }}
+      linux_arm64: ${{ steps.pins.outputs.linux_arm64 }}
+    steps:
+      - name: Select tested pins from the package jobs
+        id: pins
+        env:
+          MAC: ${{ needs.smoke_mac.result == 'success' && needs.mac_sts.outputs.mac || '' }}
+          WINDOWS: ${{ needs.smoke_windows.result == 'success' && needs.sentry_sts.outputs.windows || '' }}
+          WINDOWS_ARM64: ${{ needs.smoke_windows_arm64.result == 'success' && needs.sentry_sts.outputs.windows_arm64 || '' }}
+          LINUX: ${{ needs.sentry_sts.outputs.linux }}
+          LINUX_ARM64: ${{ needs.sentry_sts.outputs.linux_arm64 }}
+        run: |
+          printf 'mac=%s\nwindows=%s\nwindows_arm64=%s\nlinux=%s\nlinux_arm64=%s\n' \
+            "$MAC" "$WINDOWS" "$WINDOWS_ARM64" "$LINUX" "$LINUX_ARM64" >> "$GITHUB_OUTPUT"

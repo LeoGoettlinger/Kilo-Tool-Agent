@@ -1,0 +1,56 @@
+name: Publish macOS packages with STS
+
+on:
+  workflow_call:
+    outputs:
+      mac:
+        value: ${{ jobs.publish.outputs.mac }}
+    inputs:
+      release_track:
+        type: string
+        required: true
+      release_version:
+        type: string
+      preview_build_time:
+        type: string
+      generate_sbom:
+        type: boolean
+        required: true
+
+jobs:
+  publish:
+    runs-on: blacksmith-6vcpu-macos-latest
+    timeout-minutes: 90
+    environment: ${{ inputs.release_track == 'stable' && 'production' || 'preview' }}
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      mac: ${{ steps.packages.outputs.pin }}
+    env:
+      RELEASE_TRACK: ${{ inputs.release_track }}
+      RELEASE_VERSION: ${{ inputs.release_version }}
+      PREVIEW_BUILD_TIME: ${{ inputs.preview_build_time }}
+      UPDATE_PUBLISH_URL: ${{ vars.UPDATE_PUBLISH_URL }}
+      UPDATE_PUBLISH_URL_PREVIEW: ${{ vars.UPDATE_PUBLISH_URL_PREVIEW }}
+      UPDATE_PUBLISH_URL_STABLE: ${{ vars.UPDATE_PUBLISH_URL_STABLE }}
+      UPDATE_S3_BUCKET: ${{ vars.UPDATE_S3_BUCKET }}
+      SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+      VITE_SENTRY_DSN: ${{ vars.VITE_SENTRY_DSN }}
+      VITE_BRIDGE_SENTRY_DSN: ${{ vars.VITE_BRIDGE_SENTRY_DSN }}
+      VITE_LAUNCHDARKLY_CLIENT_SIDE_ID: ${{ vars.VITE_LAUNCHDARKLY_CLIENT_SIDE_ID }}
+      VITE_POSTHOG_KEY: ${{ vars.VITE_POSTHOG_KEY }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-sts-packaging
+        with:
+          release: "true"
+      - uses: ./.github/actions/publish-with-sts
+        id: packages
+        with:
+          workload: ${{ inputs.release_track == 'stable' && 'ci-kilo-desktop-release-production' || 'ci-kilo-desktop-release-preview' }}
+          target: mac
+          generate-sbom: ${{ inputs.generate_sbom }}

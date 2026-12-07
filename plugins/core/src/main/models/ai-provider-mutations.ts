@@ -2,7 +2,7 @@ import type { z } from "zod";
 
 import { KernelError } from "@kilo-desktop/kernel";
 
-import type { customAiProviderSchema } from "../../contracts";
+import type { AiProviderOAuthAuthorization, customAiProviderSchema } from "../../contracts";
 import {
 	fromKiloProviderEntry,
 	isCustomProviderPackage,
@@ -25,13 +25,49 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 	return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
+function trimRecord(
+	record: Readonly<Record<string, string>> | undefined,
+): Record<string, string> | undefined {
+	if (!record) return undefined;
+	const entries = Object.entries(record)
+		.map(([key, value]) => [key, value.trim()] as const)
+		.filter(([, value]) => value.length > 0);
+	return entries.length > 0 ? Object.fromEntries(entries) : undefined;
+}
+
 export async function connectAiProvider(
 	client: KiloModelsClient,
 	aiProviderId: string,
 	apiKey: string,
+	metadata?: Readonly<Record<string, string>>,
 ): Promise<void> {
-	await client.setApiKey(aiProviderId, apiKey.trim());
+	await client.setApiKey(aiProviderId, apiKey.trim(), trimRecord(metadata));
 	await client.disposeInstances();
+}
+
+export async function authorizeAiProviderOAuth(
+	client: KiloModelsClient,
+	aiProviderId: string,
+	method: number,
+	inputs?: Readonly<Record<string, string>>,
+): Promise<AiProviderOAuthAuthorization> {
+	return client.authorizeAiProviderOAuth(aiProviderId, method, trimRecord(inputs));
+}
+
+export async function completeAiProviderOAuth(
+	client: KiloModelsClient,
+	aiProviderId: string,
+	method: number,
+	code?: string,
+	signal?: AbortSignal,
+): Promise<void> {
+	const trimmedCode = code?.trim();
+	await client.completeAiProviderOAuth(
+		aiProviderId,
+		method,
+		trimmedCode ? trimmedCode : undefined,
+		signal,
+	);
 }
 
 /** Removes the stored key, and the provider's config entry when it is a custom one. */

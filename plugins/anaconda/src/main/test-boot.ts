@@ -100,9 +100,9 @@ function capturing(entry?: PluginEntry) {
 	let sdk: PluginSdk | undefined;
 	return {
 		entry: definePlugin({
-			activate(pluginSdk) {
+			register(pluginSdk) {
 				sdk = pluginSdk;
-				return entry?.activate(pluginSdk);
+				return entry?.register(pluginSdk);
 			},
 		}),
 		account: () => sdk!.domainObjects.get(AnacondaAccount)!,
@@ -168,7 +168,7 @@ export async function bootAnacondaMain(options: BootOptions = {}) {
 	const telemetrySink = testPlugin("test.telemetry-sink", {
 		manifest: { contributes: { extensions: { "kernel/telemetry-sink": [{ id: "sink" }] } } },
 		entry: definePlugin({
-			activate(sdk) {
+			register(sdk) {
 				sdk.extensions.implement(KernelTelemetrySink, "sink", {
 					deliver: ({ name, data }) => void tracked.push({ event: name, data }),
 				});
@@ -212,7 +212,7 @@ export async function bootAnacondaMain(options: BootOptions = {}) {
 		...(options.logger ? { logger: options.logger } : {}),
 	});
 	kernels.push(main);
-	main.kernelSdk.domainObjects.provide(KernelOs, {
+	main.kernelSdk.domainObjects.provide(KernelOs, () => ({
 		initialState: {},
 		methods: {
 			openExternal,
@@ -220,12 +220,12 @@ export async function bootAnacondaMain(options: BootOptions = {}) {
 			showLogs: () => ({ revealed: true }),
 			logFilePath: () => "/logs/main.log",
 		},
-	});
+	}));
 	const consent = options.consent ?? true;
-	main.kernelSdk.domainObjects.provide(KernelDataCollection, {
+	main.kernelSdk.domainObjects.provide(KernelDataCollection, () => ({
 		initialState: { choice: consent, allowed: consent, installationId: "i", environment: "test" },
 		methods: { setChoice: () => {} },
-	});
+	}));
 	await main.flush();
 
 	const account = main.kernelSdk.domainObjects.get(AnacondaAccount)!;

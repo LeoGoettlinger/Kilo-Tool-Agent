@@ -33,8 +33,6 @@ jobs:
     runs-on: blacksmith-6vcpu-macos-latest
     timeout-minutes: 90
     env:
-      NODE_AUTH_TOKEN: ${{ secrets.ANACONDA_PACKAGES_TOKEN }}
-      ANACONDA_NPM_TOKEN: ${{ secrets.ANACONDA_PACKAGES_TOKEN }}
       RELEASE_TRACK: preview
     steps:
       - name: Checkout

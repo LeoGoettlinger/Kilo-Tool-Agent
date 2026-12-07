@@ -158,6 +158,20 @@ describe("localModelSettingsSchema", () => {
 		expect(
 			localModelSettingsSchema.safeParse({ llamaFlags: { model: "/tmp/other.gguf" } }).success,
 		).toBe(false);
+		expect(
+			localModelSettingsSchema.safeParse({
+				llamaFlags: { "api-key-file": "/tmp/key", "model-url": "https://example.test/m.gguf" },
+			}).success,
+		).toBe(false);
+		expect(
+			localModelSettingsSchema.safeParse({
+				llamaFlags: { "n-gpu-layers": "99\nhost = 0.0.0.0" },
+			}).success,
+		).toBe(false);
+		expect(parseLlamaFlagRow("n-gpu-layers", "99\r\nhost = 0.0.0.0")).toEqual({
+			ok: false,
+			error: "llama.cpp flag values must be a single line.",
+		});
 		expect(localModelSettingsSchema.safeParse({ llamaFlags: { temp: "0.4" } }).success).toBe(true);
 		expect(localModelSettingsSchema.safeParse({ llamaFlags: { "flash-attn": "on" } }).success).toBe(
 			true,

@@ -32,6 +32,8 @@
  *   kilo.environments' live in `e2e/specs/environments`.
  *   kilo.anaconda's live in `e2e/specs/anaconda`; it also runs kilo.shell's
  *   account specs (its Anaconda row is in Settings → Account).
+ *   kilo.nvidia's live in `e2e/specs/nvidia`; it also runs
+ *   kilo.local-inference's (its catalog is a tab of that catalog).
  *   kilo.workspace-board's live in `e2e/specs/workspace-board`; the board is a
  *   view of kilo.work-sessions, so kilo.work-sessions (and `packages/pane-layout`)
  *   runs them too.
@@ -113,6 +115,7 @@ const RELATED_SPECS: Readonly<Record<string, readonly string[]>> = {
 		specDirectory("e2e", "specs", "work-sessions"),
 	],
 	developer: [specDirectory("e2e", "specs", "developer")],
+	"domain-map": [specDirectory("e2e", "specs", "domain-map")],
 	"work-sessions": [
 		specDirectory("e2e", "specs", "work-sessions"),
 		specDirectory("e2e", "specs", "chat"),
@@ -142,6 +145,7 @@ const RELATED_SPECS: Readonly<Record<string, readonly string[]>> = {
 	marketplace: [specDirectory("e2e", "specs", "marketplace")],
 	"local-inference": [
 		specDirectory("e2e", "specs", "local-inference"),
+		specDirectory("e2e", "specs", "nvidia"),
 		specDirectory("e2e", "specs", "chat") + "chat-model-selector",
 		specDirectory("e2e", "specs", "shell") + "settings-overview",
 	],
@@ -149,6 +153,10 @@ const RELATED_SPECS: Readonly<Record<string, readonly string[]>> = {
 	anaconda: [
 		specDirectory("e2e", "specs", "anaconda"),
 		specDirectory("e2e", "specs", "shell") + "account",
+	],
+	nvidia: [
+		specDirectory("e2e", "specs", "nvidia"),
+		specDirectory("e2e", "specs", "local-inference"),
 	],
 	"workspace-board": [specDirectory("e2e", "specs", "workspace-board")],
 };

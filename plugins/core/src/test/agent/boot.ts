@@ -27,7 +27,7 @@ import {
 	KiloAccount,
 	type AccountState,
 } from "../../contracts";
-import { activateAgent, type AgentOptions } from "../../main/agent";
+import { activateAgent, type AgentLifecycle, type AgentOptions } from "../../main/agent";
 import { FakeKiloChats } from "./fake-kilo-chats";
 import { FakeServer } from "./fake-server";
 
@@ -90,10 +90,12 @@ function accountState(signedIn: boolean): AccountState {
 		signedIn,
 		profile: null,
 		profileError: null,
+		signInExpired: false,
 		deviceSignIn: { status: "idle" },
 		organizationError: null,
 		refreshing: false,
 		switchingOrganization: false,
+		signOutError: null,
 	};
 }
 
@@ -109,6 +111,8 @@ export interface BootOptions {
 	readonly agent?: Partial<AgentOptions>;
 	/** Waits for the server service to be ready (when the window shows and terms are accepted). */
 	readonly waitForServer?: boolean;
+	/** Deferred login-shell env gate passed to `kernel.start({ environmentReady })`. */
+	readonly environmentReady?: Promise<unknown>;
 	/**
 	 * Each plugin's own folder, where its host assets resolve (so the kernel
 	 * expands `${resources}` to `<folder>/resources`); others have no assets.
@@ -150,11 +154,13 @@ export async function bootAgent(options: BootOptions = {}): Promise<BootedAgent>
 	const flagListeners = new Set<() => void>();
 	const failingStorage = new Set<string>();
 
+	let agent: AgentLifecycle | undefined;
+
 	const entry = definePlugin({
-		activate: async (sdk) => {
+		register: async (sdk) => {
 			coreSdk = sdk;
 			sdk.context.set("termsAccepted", options.termsAccepted ?? true);
-			account = sdk.domainObjects.provide(KiloAccount, {
+			account = sdk.domainObjects.provide(KiloAccount, () => ({
 				initialState: accountState(options.signedIn ?? true),
 				methods: {
 					signIn: async () => ({ signedIn: true }),
@@ -163,7 +169,7 @@ export async function bootAgent(options: BootOptions = {}): Promise<BootedAgent>
 					refresh: () => undefined,
 					setOrganization: () => undefined,
 				},
-			});
+			}));
 			sdk.extensions.implement(KernelFlagSource, "launchdarkly", {
 				values: () => flags,
 				subscribe: (listener) => {
@@ -172,13 +178,21 @@ export async function bootAgent(options: BootOptions = {}): Promise<BootedAgent>
 				},
 				identify: () => undefined,
 			});
-			await activateAgent(sdk, {
+			agent = await activateAgent(sdk, {
 				createServer: (input) => (server = new FakeServer(input)),
 				createChatClient: () => chats,
 				userConfigDirectory: path.join(storage, "user-config"),
 				envRestartDebounceMs: 5,
 				...options.agent,
 			});
+		},
+		start: async () => {
+			await agent?.start();
+		},
+		stop: async () => {
+			const current = agent;
+			agent = undefined;
+			await current?.stop();
 		},
 	});
 	const kernel = createMainKernel({
@@ -195,7 +209,7 @@ export async function bootAgent(options: BootOptions = {}): Promise<BootedAgent>
 			};
 		},
 	});
-	const consent = kernel.kernelSdk.domainObjects.provide(KernelDataCollection, {
+	const consent = kernel.kernelSdk.domainObjects.provide(KernelDataCollection, () => ({
 		initialState: {
 			choice: true,
 			allowed: true,
@@ -203,8 +217,10 @@ export async function bootAgent(options: BootOptions = {}): Promise<BootedAgent>
 			environment: "stable",
 		},
 		methods: { setChoice: () => {} },
-	});
-	await kernel.start();
+	}));
+	await kernel.start(
+		options.environmentReady ? { environmentReady: options.environmentReady } : undefined,
+	);
 	cleanups.push(() => kernel.stop());
 	if (options.showWindow !== false) await kernel.windowShown();
 	if (options.waitForServer) {

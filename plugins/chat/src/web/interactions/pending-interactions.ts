@@ -20,6 +20,8 @@ import {
 export type PendingInteractions = {
 	/** The chat's own session; prompts from any other session came from a subagent. */
 	rootSessionId: string | undefined;
+	/** The transcript's own session (the scoped subagent's session, else `rootSessionId`). */
+	activeSessionId: string | undefined;
 	permissions: readonly OpenCodePermissionRequest[];
 	questions: readonly OpenCodeQuestionRequest[];
 	/** Display titles for subagent sessions that currently hold a prompt. */
@@ -28,6 +30,7 @@ export type PendingInteractions = {
 
 export const EMPTY_PENDING_INTERACTIONS: PendingInteractions = {
 	rootSessionId: undefined,
+	activeSessionId: undefined,
 	permissions: [],
 	questions: [],
 	subagentTitles: new Map(),
@@ -49,6 +52,7 @@ export function samePendingInteractions(
 	return (
 		left === right ||
 		(left.rootSessionId === right.rootSessionId &&
+			left.activeSessionId === right.activeSessionId &&
 			sameItems(left.permissions, right.permissions) &&
 			sameItems(left.questions, right.questions) &&
 			left.subagentTitles.size === right.subagentTitles.size &&
@@ -119,13 +123,15 @@ export function collectPendingInteractions({
 		}
 	}
 
+	const activeSessionId = scopeSessionId ?? state?.sessionId;
 	if (permissions.length === 0 && questions.length === 0) {
-		return state
-			? { ...EMPTY_PENDING_INTERACTIONS, rootSessionId: state.sessionId }
+		return state || scopeSessionId
+			? { ...EMPTY_PENDING_INTERACTIONS, rootSessionId: state?.sessionId, activeSessionId }
 			: EMPTY_PENDING_INTERACTIONS;
 	}
 	return {
 		rootSessionId: state?.sessionId,
+		activeSessionId,
 		permissions: permissions.toSorted(byAskedAt),
 		questions: questions.toSorted(byAskedAt),
 		subagentTitles,
@@ -143,4 +149,49 @@ export function subagentOriginOf(
 		return undefined;
 	}
 	return { title: interactions.subagentTitles.get(sessionId) };
+}
+
+export type VisibleInteractionPrompts = Pick<PendingInteractions, "permissions" | "questions"> & {
+	readonly activeSessionId?: string | undefined;
+};
+
+const RUNNING_STATUS = { type: "running" } as const;
+
+/**
+ * Whether a tool call owns a pending prompt that is actually shown to the user.
+ *
+ * `@assistant-ui/react-opencode` marks the whole assistant message
+ * `"requires-action"` while any permission or question is pending, and
+ * `@assistant-ui/core` copies that status onto every in-flight tool call in the
+ * message. That includes both auto-approved permissions (hidden while main
+ * answers them) and sibling parallel tools that are still running normally.
+ */
+function toolHasVisiblePrompt(
+	toolCallId: string | undefined,
+	interactions: VisibleInteractionPrompts,
+): boolean {
+	const { permissions, questions, activeSessionId } = interactions;
+	if (permissions.length === 0 && questions.length === 0) return false;
+	const matchesUnattributedSession = (requestSessionId: string | undefined) =>
+		!activeSessionId || !requestSessionId || requestSessionId === activeSessionId;
+	const matchesPrompt = (callID: string | undefined, requestSessionId: string | undefined) =>
+		callID ? !toolCallId || callID === toolCallId : matchesUnattributedSession(requestSessionId);
+	return (
+		permissions.some((request) => matchesPrompt(request.tool?.callID, request.sessionId)) ||
+		questions.some((request) => matchesPrompt(request.tool?.callID, request.sessionID))
+	);
+}
+
+/**
+ * Normalizes a tool call's projected status against the prompts actually shown
+ * to the user. When `interactions` is `null` (rendered outside a chat
+ * transcript's `PendingInteractionsProvider`), the raw status is preserved.
+ */
+export function resolveToolCallStatus<T extends { readonly type: string } | undefined>(
+	status: T,
+	toolCallId: string | undefined,
+	interactions: VisibleInteractionPrompts | null,
+): T | { readonly type: "running" } {
+	if (status?.type !== "requires-action" || interactions === null) return status;
+	return toolHasVisiblePrompt(toolCallId, interactions) ? status : RUNNING_STATUS;
 }

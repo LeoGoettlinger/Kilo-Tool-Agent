@@ -57,7 +57,7 @@ export function flagSource(initial: Record<string, FlagValue> = {}) {
 			contributes: { extensions: { "kernel/flag-source": [{ id: "source" }] } },
 		}),
 		main: {
-			activate: (sdk) => {
+			register: (sdk) => {
 				sdk.extensions.implement(KernelFlagSource, "source", source);
 			},
 		},
@@ -87,7 +87,7 @@ export function accounts(primary: AccountInput | null, linked?: AccountInput) {
 			},
 		}),
 		main: {
-			activate: (sdk) => {
+			register: (sdk) => {
 				sdk.extensions.implement(KernelIdentityProvider, "primary", source(primary));
 				if (linked) {
 					sdk.extensions.implement(KernelLinkedAccount, "linked", source(linked));

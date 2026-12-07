@@ -2,6 +2,7 @@ import {
 	KernelAppMenu,
 	KernelCommand,
 	type AppMenuNode,
+	type DomainObjectAccess,
 	type PluginSdk,
 } from "@kilo-desktop/kernel";
 
@@ -111,7 +112,11 @@ export function buildAppMenu(input: {
  * can run right now. Runs in every window, because only the window knows its
  * own `when` conditions; the host shows the focused window's menu.
  */
-export function startAppMenu(sdk: PluginSdk): void {
+export function startAppMenu(
+	sdk: Pick<PluginSdk, "extensions" | "context" | "logger"> & {
+		readonly domainObjects: DomainObjectAccess;
+	},
+): void {
 	let sent: string | undefined;
 	const push = () => {
 		const appMenu = sdk.domainObjects.get(KernelAppMenu);
