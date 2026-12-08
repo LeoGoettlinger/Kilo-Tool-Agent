@@ -44,6 +44,7 @@ jobs:
       fail-fast: false
       matrix:
         target: ${{ github.event_name == 'push' && fromJSON('["mac","windows","linux"]') || inputs.platform == 'all' && fromJSON('["windows","windows-arm64","linux","linux-arm64"]') || fromJSON(format('["{0}"]', inputs.platform)) }}
+    # Use GitHub-hosted runners so pushes do not depend on the unavailable Blacksmith pool.
     runs-on: ${{ matrix.target == 'mac' && 'macos-latest' || matrix.target == 'windows' && 'windows-2025' || matrix.target == 'windows-arm64' && 'windows-11-arm' || matrix.target == 'linux-arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 90
     environment: preview
