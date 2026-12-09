@@ -1,5 +1,6 @@
 import {
 	KernelWindows,
+	type DomainObjectContext,
 	type DomainObjectProvider,
 	type DomainObjectState,
 	type PluginSdk,
@@ -20,6 +21,7 @@ import { readSavedWindow, writeSavedWindow } from "./saved-window";
 
 export interface WindowControls {
 	readonly provider: DomainObjectProvider<typeof WorkSessionsWindow>;
+	readonly ctx: DomainObjectContext<typeof WorkSessionsWindow>;
 	/** Shows a view in place even while its window is still closing (docking). */
 	showInPlace(view: string): void;
 }
@@ -53,51 +55,96 @@ export interface WindowOptions {
  */
 export function provideWorkSessionsWindow(sdk: PluginSdk, options: WindowOptions): WindowControls {
 	const windowId = sdk.windowId ?? "main";
+	let windowCtx: DomainObjectContext<typeof WorkSessionsWindow> | undefined;
 	const provider: DomainObjectProvider<typeof WorkSessionsWindow> = sdk.domainObjects.provide(
 		WorkSessionsWindow,
-		{
-			initialState: {
-				...readSavedWindow(windowId),
-				activeWorkSessionId: null,
-				view: null,
-				detachedViews: [],
-			},
-			methods: {
-				setFocus: ({ focus }) => update({ focus }),
-				openWorkSession: ({ workSessionId }) => {
-					update({ activeWorkSessionId: workSessionId, view: null, ...revealing(workSessionId) });
-					goHome();
+		(ctx) => {
+			windowCtx = ctx;
+			return {
+				initialState: {
+					...readSavedWindow(windowId),
+					activeWorkSessionId: null,
+					view: null,
+					detachedViews: [],
 				},
-				closeWorkSession: () => {
-					update({ activeWorkSessionId: null, view: null });
-					goHome();
-					requestLauncherFocus();
+				methods: {
+					setFocus: ({ focus }) => update({ focus }),
+					openWorkSession: ({ workSessionId }) => {
+						update({ activeWorkSessionId: workSessionId, view: null, ...revealing(workSessionId) });
+						goHome();
+					},
+					closeWorkSession: () => {
+						update({ activeWorkSessionId: null, view: null });
+						goHome();
+						requestLauncherFocus();
+					},
+					showView: ({ view }) => {
+						const windowOfView = view && detachedWindowId(view);
+						if (windowOfView) {
+							void ctx.domainObjects
+								.get(KernelWindows)
+								?.methods.focus({ windowId: windowOfView })
+								.catch(() => undefined);
+							return;
+						}
+						update({ view });
+						goHome();
+					},
+					openPane: async ({ kind, placement }) => {
+						const workSessionId = ctx.state.activeWorkSessionId;
+						if (workSessionId) await options.openPane(workSessionId, kind, placement);
+						else options.startWithPane(kind);
+					},
 				},
-				showView: ({ view }) => {
-					const windowOfView = view && detachedWindowId(view);
-					if (windowOfView) {
-						void sdk.domainObjects
-							.get(KernelWindows)
-							?.methods.focus({ windowId: windowOfView })
-							.catch(() => undefined);
-						return;
-					}
-					update({ view });
-					goHome();
+				start() {
+					publishKeys(ctx.state);
+					ctx.extensions.subscribe(WorkSessionsView, () => publishKeys(ctx.state));
+					ctx.domainObjects.track(WorkSessions, {
+						added(workSessions) {
+							const forgetMissing = ({
+								workSessions: list,
+							}: DomainObjectState<typeof WorkSessions>) => {
+								const active = ctx.state.activeWorkSessionId;
+								if (active && !list.some((workSession) => workSession.id === active)) {
+									update({ activeWorkSessionId: null });
+								}
+							};
+							forgetMissing(workSessions.getState());
+							workSessions.subscribe(forgetMissing);
+						},
+						removed() {},
+					});
+					ctx.domainObjects.track(KernelWindows, {
+						added(windows) {
+							const follow = (state: DomainObjectState<typeof KernelWindows>) => {
+								const views = detachedViewWindows(state).map((entry) => entry.view);
+								const current = ctx.state.detachedViews;
+								if (
+									views.length === current.length &&
+									views.every((view, i) => view === current[i])
+								) {
+									return;
+								}
+								ctx.setState({ ...ctx.state, detachedViews: views });
+							};
+							follow(windows.getState());
+							windows.subscribe(follow);
+						},
+						removed() {
+							if (ctx.state.detachedViews.length > 0) {
+								ctx.setState({ ...ctx.state, detachedViews: [] });
+							}
+						},
+					});
 				},
-				openPane: async ({ kind, placement }) => {
-					const workSessionId = provider.state.activeWorkSessionId;
-					if (workSessionId) await options.openPane(workSessionId, kind, placement);
-					else options.startWithPane(kind);
-				},
-			},
+			};
 		},
 	);
 
 	/** The focus that shows `workSessionId` in the list, when the current one hides it. */
 	function revealing(workSessionId: string): Partial<WorkSessionsWindowState> {
 		const { focus } = provider.state;
-		const workSession = sdk.domainObjects
+		const workSession = windowCtx!.domainObjects
 			.get(WorkSessions)
 			?.getState()
 			.workSessions.find((candidate) => candidate.id === workSessionId);
@@ -106,21 +153,21 @@ export function provideWorkSessionsWindow(sdk: PluginSdk, options: WindowOptions
 	}
 
 	function detachedWindowId(view: string): string | null {
-		const windows = sdk.domainObjects.get(KernelWindows)?.getState();
+		const windows = windowCtx!.domainObjects.get(KernelWindows)?.getState();
 		return (
 			(windows && detachedViewWindows(windows).find((entry) => entry.view === view)?.windowId) ??
 			null
 		);
 	}
 	function goHome(): void {
-		void sdk.domainObjects
+		void windowCtx!.domainObjects
 			.get(Navigation)
 			?.methods.goHome({})
 			.catch(() => undefined);
 	}
 	function update(patch: Partial<WorkSessionsWindowState>): void {
-		const next = { ...provider.state, ...patch };
-		provider.setState(next);
+		const next = { ...windowCtx!.state, ...patch };
+		windowCtx!.setState(next);
 		writeSavedWindow(windowId, { focus: next.focus });
 		publishKeys(next);
 	}
@@ -135,48 +182,10 @@ export function provideWorkSessionsWindow(sdk: PluginSdk, options: WindowOptions
 		sdk.context.set("paneTargetActive", !shown);
 		sdk.context.set("workspaceActive", state.focus !== null);
 	}
-	publishKeys(provider.state);
 
-	const stops: (() => void)[] = [
-		sdk.extensions.subscribe(WorkSessionsView, () => publishKeys(provider.state)),
-	];
-	sdk.domainObjects.track(WorkSessions, {
-		added(workSessions) {
-			const forgetMissing = ({ workSessions: list }: DomainObjectState<typeof WorkSessions>) => {
-				const active = provider.state.activeWorkSessionId;
-				if (active && !list.some((workSession) => workSession.id === active)) {
-					update({ activeWorkSessionId: null });
-				}
-			};
-			forgetMissing(workSessions.getState());
-			stops.push(workSessions.subscribe(forgetMissing));
-		},
-		removed() {},
-	});
-	sdk.domainObjects.track(KernelWindows, {
-		added(windows) {
-			const follow = (state: DomainObjectState<typeof KernelWindows>) => {
-				const views = detachedViewWindows(state).map((entry) => entry.view);
-				const current = provider.state.detachedViews;
-				if (views.length === current.length && views.every((view, i) => view === current[i])) {
-					return;
-				}
-				provider.setState({ ...provider.state, detachedViews: views });
-			};
-			follow(windows.getState());
-			stops.push(windows.subscribe(follow));
-		},
-		removed() {
-			if (provider.state.detachedViews.length > 0) {
-				provider.setState({ ...provider.state, detachedViews: [] });
-			}
-		},
-	});
-	sdk.onDispose(() => {
-		for (const stop of stops.splice(0)) stop();
-	});
 	return {
 		provider,
+		ctx: windowCtx!,
 		showInPlace(view) {
 			update({ view });
 			goHome();

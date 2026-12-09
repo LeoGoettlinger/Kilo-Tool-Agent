@@ -45,6 +45,7 @@ const signedInAccount: KiloAccountClient = {
 	profile: async () => PROFILE,
 	authorize: async () => ({ url: "https://app.kilo.ai/device" }),
 	callback: async () => {},
+	cancel: async () => {},
 	signOut: async () => {},
 	setOrganization: async () => {},
 	dispose: async () => {},
@@ -91,10 +92,10 @@ async function bootCore() {
 		registrations: [{ manifest, definitions: CORE_DEFINITIONS, entry }],
 		hostServices: () => ({ storage: createMemoryStorage(storage) }),
 	});
-	kernel.kernelSdk.domainObjects.provide(KernelDataCollection, {
+	kernel.kernelSdk.domainObjects.provide(KernelDataCollection, () => ({
 		initialState: { choice: true, allowed: true, installationId: "i", environment: "stable" },
 		methods: { setChoice: () => {} },
-	});
+	}));
 	await kernel.start();
 	onCleanUp(() => kernel.stop());
 	return { kernel, delivered, get: kernel.kernelSdk.domainObjects };
@@ -104,7 +105,7 @@ describe("kilo.core", () => {
 	it("activates every area together", async () => {
 		const { kernel, get } = await bootCore();
 
-		expect(kernel.pluginState("kilo.core")).toBe("active");
+		expect(kernel.pluginState("kilo.core"), JSON.stringify(kernel.issues())).toBe("active");
 		for (const domainObject of [KiloServer, KiloAccount, KiloTerms, Models, KiloWorkStyle]) {
 			expect(get.get(domainObject), domainObject.id).not.toBeNull();
 		}

@@ -1,27 +1,26 @@
 import type { FlagSource, FlagValue, IdentityState, KernelLogger } from "@kilo-desktop/kernel";
 
 import { contextFor } from "./context";
-import type { FeatureFlagContext, FeatureFlagProvider } from "./types";
+import type { FeatureFlagProvider } from "./types";
 
 /**
- * LaunchDarkly as the kernel's flag source. The kernel calls `identify`
- * whenever `kernel/identity` changes, from activation on; the provider is
- * only asked once the `launchdarkly` daemon has started it (`start`), which
- * identifies whoever is current then. Later identities are passed on only
- * when the derived context differs (a refresh of the same account is not a
- * new identity). `values()` stays null until LaunchDarkly has answered —
- * the daemon started, or the SDK reported values (e.g. from its cache) —
- * then reports every boolean, string or number flag. Every provider failure
- * is logged and swallowed so the kernel always gets an answer.
+ * LaunchDarkly as the kernel's flag source. The kernel calls `identify` once
+ * initial plugin activation finishes and again whenever `kernel/identity`
+ * changes; duplicate calls whose derived context matches the last one (e.g. a
+ * refresh of the same account) are ignored. `values()` stays null until
+ * LaunchDarkly has answered — the first `identify` settled, or the SDK
+ * reported values (e.g. from its cache) — then reports every boolean, string
+ * or number flag. Every provider failure is logged and swallowed so the kernel
+ * always gets an answer.
  */
 export class LaunchDarklyFlagSource implements FlagSource {
 	readonly #provider: FeatureFlagProvider;
 	readonly #logger: KernelLogger;
 	readonly #listeners = new Set<() => void>();
-	#context: FeatureFlagContext | undefined;
 	#identified: string | undefined;
-	#started = false;
+	#identifySeq = 0;
 	#answered = false;
+	#disposed = false;
 
 	constructor(options: { readonly provider: FeatureFlagProvider; readonly logger: KernelLogger }) {
 		this.#provider = options.provider;
@@ -52,34 +51,28 @@ export class LaunchDarklyFlagSource implements FlagSource {
 	}
 
 	async identify(identity: IdentityState): Promise<void> {
-		this.#context = contextFor(identity);
-		if (this.#started) await this.#identifyCurrent();
-	}
-
-	/** Starts LaunchDarkly for the current identity; resolves once it has answered or given up. */
-	async start(): Promise<void> {
-		this.#started = true;
-		await this.#identifyCurrent();
-		this.#answered = true;
-		this.#notify();
-	}
-
-	dispose(): Promise<void> {
-		this.#listeners.clear();
-		this.#provider.removeAllListeners("change");
-		return this.#provider.dispose();
-	}
-
-	async #identifyCurrent(): Promise<void> {
-		const context = this.#context ?? contextFor({ primary: null, linked: [] });
+		if (this.#disposed) return;
+		const context = contextFor(identity);
 		const key = JSON.stringify(context);
 		if (key === this.#identified) return;
 		this.#identified = key;
+		const seq = ++this.#identifySeq;
 		try {
 			await this.#provider.identify(context);
 		} catch (cause) {
 			this.#logger.error("Feature-flag identification failed", cause);
 		}
+		if (seq === this.#identifySeq && !this.#answered && !this.#disposed) {
+			this.#answered = true;
+			this.#notify();
+		}
+	}
+
+	dispose(): Promise<void> {
+		this.#disposed = true;
+		this.#listeners.clear();
+		this.#provider.removeAllListeners("change");
+		return this.#provider.dispose();
 	}
 
 	#notify(): void {

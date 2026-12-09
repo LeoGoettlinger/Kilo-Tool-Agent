@@ -30,7 +30,7 @@ const boardPlugin = {
 		},
 	}),
 	web: definePlugin({
-		activate(sdk: PluginSdk) {
+		register(sdk: PluginSdk) {
 			sdk.extensions.implement(WorkSessionsView, "board", { component: () => <p>Board body</p> });
 		},
 	}),
@@ -53,7 +53,7 @@ function headerActionsPlugin() {
 				},
 			}),
 			web: definePlugin({
-				activate(sdk: PluginSdk) {
+				register(sdk: PluginSdk) {
 					sdk.extensions.implement(WorkSessionAction, "commit", () => (
 						<button type="button">Commit</button>
 					));

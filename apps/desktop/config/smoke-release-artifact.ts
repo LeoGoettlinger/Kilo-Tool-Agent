@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { access, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -175,6 +175,32 @@ async function terminate(
 	if (!hasExited(child)) child.kill("SIGKILL");
 }
 
+export function spawnReleaseCandidate(
+	executable: string,
+	args: string[],
+	readyFile: string,
+	environment: NodeJS.ProcessEnv = process.env,
+): ChildProcess {
+	const env: NodeJS.ProcessEnv = {
+		...environment,
+		CI: "true",
+		KILO_RELEASE_SMOKE_READY_FILE: readyFile,
+		KILO_SKIP_ONBOARDING: "1",
+		ANACONDA_SKIP_KEYRING: "1",
+	};
+	for (const name of Object.keys(environment)) {
+		const key = name.toUpperCase();
+		if (
+			/^(ACTIONS_ID_TOKEN_REQUEST_(URL|TOKEN)|GITHUB_(ENV|OUTPUT|PATH|STATE|STEP_SUMMARY))$/.test(
+				key,
+			)
+		) {
+			delete env[name];
+		}
+	}
+	return spawn(executable, args, { env, stdio: "inherit" });
+}
+
 export async function smokeReleaseArtifact(platform: NodeJS.Platform): Promise<void> {
 	if (platform !== "darwin" && platform !== "win32") {
 		throw new Error(`Release artifact smoke testing is unsupported on ${platform}.`);
@@ -213,16 +239,11 @@ export async function smokeReleaseArtifact(platform: NodeJS.Platform): Promise<v
 		const readyFile = path.join(temporaryDirectory, "ready");
 		const userDataDirectory = path.join(temporaryDirectory, "user-data");
 		await seedDataCollectionOptOut(userDataDirectory);
-		const child = spawn(executable, [`--user-data-dir=${userDataDirectory}`], {
-			env: {
-				...process.env,
-				CI: "true",
-				KILO_RELEASE_SMOKE_READY_FILE: readyFile,
-				KILO_SKIP_ONBOARDING: "1",
-				ANACONDA_SKIP_KEYRING: "1",
-			},
-			stdio: "inherit",
-		});
+		const child = spawnReleaseCandidate(
+			executable,
+			[`--user-data-dir=${userDataDirectory}`],
+			readyFile,
+		);
 
 		try {
 			await waitForReadyFile(readyFile, child);

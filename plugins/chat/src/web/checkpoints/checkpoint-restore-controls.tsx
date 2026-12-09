@@ -45,12 +45,13 @@ export const CheckpointRestoreControls: FC = () => {
 	const rows = useRevertedUserRows();
 	const workspace = useRevertWorkspace();
 	const diffs = useRevertDiffs();
+	// In a checkpointed project Kilo also reports "unavailable" for turns that
+	// changed no files (an edit of a question, say): nothing went unrestored.
+	const nothingToRestore = workspace === "unavailable" && !rows.some((row) => row.hasDiffs);
 	const workspaceNotice =
-		workspace === undefined
-			? WORKSPACE_NOT_RESTORED_COPY.legacy
-			: workspace === "restored"
-				? undefined
-				: WORKSPACE_NOT_RESTORED_COPY[workspace];
+		workspace === "restored" || nothingToRestore
+			? undefined
+			: WORKSPACE_NOT_RESTORED_COPY[workspace ?? "legacy"];
 
 	// `file` is optional in the wire type; entries without one cannot be listed.
 	const files = (diffs ?? []).filter((diff) => diff.file !== undefined);

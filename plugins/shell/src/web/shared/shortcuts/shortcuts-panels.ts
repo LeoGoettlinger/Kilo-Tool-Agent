@@ -1,10 +1,18 @@
+import type { Contribution } from "@kilo-desktop/kernel";
 import { useExtensions, useKernel } from "@kilo-desktop/kernel/web";
 
 import { ShortcutsPanel, type ShortcutsListRow } from "../../../contracts";
 
+/** Command keys claimed by active shortcuts panels so Settings' own list leaves them out. */
+export function claimedCommandKeys(
+	panels: readonly Contribution<typeof ShortcutsPanel>[],
+): ReadonlySet<string> {
+	return new Set(panels.flatMap((panel) => panel.metadata.commands));
+}
+
 /** Commands the shortcuts panels edit themselves, so Settings' list leaves them out. */
 export function useClaimedCommands(): ReadonlySet<string> {
-	return new Set(useExtensions(ShortcutsPanel).flatMap((panel) => panel.metadata.commands));
+	return claimedCommandKeys(useExtensions(ShortcutsPanel));
 }
 
 /**

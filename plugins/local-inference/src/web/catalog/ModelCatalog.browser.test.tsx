@@ -9,9 +9,13 @@ import type {
 	ModelCatalogAccess,
 	ModelCatalogCapabilities,
 	ModelCatalogEntry,
-	ModelCatalogState,
+	ModelCatalogSummary,
 } from "../../contracts/index";
-import { bootLocalInferenceHost, type LocalInferenceHost } from "../../test/local-inference-host";
+import {
+	ANACONDA_CATALOG,
+	bootLocalInferenceHost,
+	type LocalInferenceHost,
+} from "../../test/local-inference-host";
 import { LocalModelCatalog } from "./ModelCatalog";
 
 afterEach(cleanup);
@@ -414,14 +418,14 @@ type AuthSession =
 	| { status: "error"; reason: string };
 
 /** Origin's Anaconda session as the stand-in `model-catalog` contribution reports its access. */
-function catalogFor(session: AuthSession): ModelCatalogState {
+function catalogFor(session: AuthSession): ModelCatalogSummary {
 	const access: ModelCatalogAccess =
 		session.status === "anonymous"
 			? { status: "signed-out" }
 			: session.status === "authenticated"
 				? { status: "signed-in", accountKey: session.user.email ?? "" }
 				: { status: "error", reason: session.reason };
-	return { title: "Anaconda", access };
+	return { source: ANACONDA_CATALOG.source, title: "Anaconda", access };
 }
 
 describe("LocalModelCatalog Anaconda sign-in", () => {
@@ -434,7 +438,11 @@ describe("LocalModelCatalog Anaconda sign-in", () => {
 		const login = vi.fn(async (): Promise<AuthSession> => {
 			keyStored = true;
 			const session: AuthSession = { status: "authenticated", user: { email: "dev@anaconda.com" } };
-			host.modelServer.update((state) => ({ ...state, catalog: catalogFor(session) }));
+			const catalog = catalogFor(session);
+			host.modelServer.update((state) => ({
+				...state,
+				catalogs: [catalog],
+			}));
 			return session;
 		});
 		const signOut = () => {
@@ -479,7 +487,15 @@ describe("LocalModelCatalog Anaconda sign-in", () => {
 			},
 			// Like the real contribution: access is resolving until the first read.
 			initialState: {
-				catalog: withProvider ? { title: "Anaconda", access: { status: "resolving" } } : null,
+				catalogs: withProvider
+					? [
+							{
+								source: ANACONDA_CATALOG.source,
+								title: "Anaconda",
+								access: { status: "resolving" },
+							},
+						]
+					: [],
 			},
 		});
 		const tree = (showCatalog: boolean) =>

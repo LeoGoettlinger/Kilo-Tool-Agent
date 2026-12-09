@@ -58,14 +58,10 @@ issues without action.
 
 ### 1. Install dependencies
 
-`@anaconda/playwright-utils` comes from the `@anaconda` scope, which `pnpm-workspace.yaml`
-maps to GitHub Packages, so install needs a token with `read:packages`. (The desktop bridge
-payloads share the scope but are pinned to the public npm registry with `npmjs:`.) pnpm
-ignores env-expanded credentials in a project-level `.npmrc`, so store the token in user
-config.
+The Playwright utilities are vendored in this repository. Installing dependencies
+does not require a GitHub Packages token.
 
 ```bash
-pnpm config set "//npm.pkg.github.com/:_authToken" <token-with-read:packages>
 pnpm install --frozen-lockfile
 ```
 

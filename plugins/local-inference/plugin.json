@@ -41,7 +41,12 @@
 		{
 			"id": "model-catalog",
 			"kind": "additive",
-			"description": "A browsable list of GGUF models to download into the Local Model Server."
+			"description": "A browsable list of GGUF models to download into the Local Model Server, one Catalog entry per contribution."
+		},
+		{
+			"id": "launch-recipe",
+			"kind": "additive",
+			"description": "Recommended llama.cpp flags and sampling for installed models, tried by priority."
 		},
 		{
 			"id": "llama-runtime",
@@ -61,15 +66,6 @@
 						"policy": "never"
 					},
 					"stopTimeoutMs": 6000
-				},
-				{
-					"id": "import",
-					"title": "Import Anaconda Desktop models",
-					"kind": "task",
-					"startOn": "window-shown",
-					"restart": {
-						"policy": "never"
-					}
 				}
 			],
 			"kilo.core/ai-provider": [
@@ -105,10 +101,11 @@
 			],
 			"kilo.shell/deep-link": [
 				{
-					"id": "model-catalog",
-					"host": "model-catalog",
+					"id": "model-install",
+					"host": "models",
 					"path": "/settings/local-model-server",
-					"pathParam": "catalogModel"
+					"pathParam": "modelAction",
+					"query": ["model", "file", "source"]
 				}
 			],
 			"kilo.shell/status-bar-item": [
@@ -137,6 +134,14 @@
 				{
 					"id": "local-model-server-stopped",
 					"name": "Local Model Server Stopped"
+				},
+				{
+					"id": "model-install-link-received",
+					"name": "Model Install Link Received"
+				},
+				{
+					"id": "model-install-link-rejected",
+					"name": "Model Install Link Rejected"
 				}
 			]
 		}

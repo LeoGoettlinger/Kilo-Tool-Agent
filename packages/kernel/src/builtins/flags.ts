@@ -29,8 +29,18 @@ export interface FlagSource {
 	values(): Readonly<Record<string, FlagValue>> | null;
 	/** Calls `listener` after values change. */
 	subscribe(listener: () => void): () => void;
-	/** Evaluates flags for this identity from now on; called again whenever it changes. */
+	/**
+	 * Evaluates flags for this identity from now on. First called after initial
+	 * plugin activation (once every identity provider and linked account has
+	 * bound), and again whenever the identity changes.
+	 */
 	identify(identity: IdentityState): void | Promise<void>;
+	/**
+	 * Called when this source is unbound, or once at quit after background
+	 * services stop (bounded by the kernel's overall stop cap): close
+	 * connections and release resources.
+	 */
+	dispose?(): void | Promise<void>;
 }
 
 /** Evaluates flags for the identity. One wins; without one, every flag has its default. */

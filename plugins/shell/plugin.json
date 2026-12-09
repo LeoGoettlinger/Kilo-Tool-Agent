@@ -12,6 +12,7 @@
 		"kilo.core/models": "optional",
 		"kilo.core/external-apps": "optional",
 		"kilo.core/work-style": "optional",
+		"kilo.core/mail-accounts": "optional",
 		"kilo.core/server": "optional"
 	},
 	"permissions": {
@@ -59,6 +60,11 @@
 			"description": "An app-wide dialog opened by command."
 		},
 		{
+			"id": "takeover",
+			"kind": "additive",
+			"description": "A full-window take-over of the frame, opened by key."
+		},
+		{
 			"id": "settings-category",
 			"kind": "additive",
 			"description": "A heading in the Settings sidebar."
@@ -67,6 +73,11 @@
 			"id": "settings-section",
 			"kind": "additive",
 			"description": "A Settings page."
+		},
+		{
+			"id": "setting",
+			"kind": "additive",
+			"description": "A searchable setting on a Settings page."
 		},
 		{
 			"id": "ai-provider-panel",
@@ -139,6 +150,33 @@
 			"id": "legal",
 			"home": "main",
 			"description": "The legal documents shipped with the app, shown in About → Legal."
+		},
+		{
+			"id": "reading",
+			"home": "main",
+			"description": "Reading preferences for long text: reading theme, text size, line spacing and Focus."
+		},
+		{
+			"id": "reading-presets",
+			"home": "main",
+			"description": "Saved reading presets, the one in use and the one applied when Kilo opens."
+		},
+		{
+			"id": "reading-usage",
+			"home": "main",
+			"description": "Local counts of Focus visits, for content-free telemetry only."
+		},
+		{
+			"id": "window",
+			"home": "renderer",
+			"description": "This window's shell runtime (menu, navigation, deep links, and server status notices)."
+		}
+	],
+	"contextKeys": [
+		{
+			"id": "takeoverShown",
+			"scope": "window",
+			"description": "True while a take-over (kilo.shell/takeover) covers this window."
 		}
 	],
 	"contributes": {
@@ -176,7 +214,7 @@
 						"default": "Ctrl+Shift+S"
 					},
 					"when": {
-						"none": ["kernel/secondaryWindow"]
+						"none": ["kernel/secondaryWindow", "kilo.shell/takeoverShown"]
 					}
 				},
 				{
@@ -250,6 +288,10 @@
 				{
 					"id": "work-style-selected",
 					"name": "Work Style Selected"
+				},
+				{
+					"id": "reading-preferences-snapshot",
+					"name": "Reading Preferences Snapshot"
 				}
 			],
 			"kilo.shell/settings-category": [
@@ -309,6 +351,12 @@
 					"priority": 90
 				},
 				{
+					"id": "email",
+					"title": "Email",
+					"description": "Connect a mail account and set agent permissions.",
+					"priority": 85
+				},
+				{
 					"id": "external-ai-apps",
 					"title": "External AI apps",
 					"description": "Let apps like Cursor and Claude Code use Kilo Desktop's tools.",
@@ -317,6 +365,62 @@
 					"when": {
 						"all": ["kernel/flag:external-api-apps-settings"]
 					}
+				}
+			],
+			"kilo.shell/setting": [
+				{
+					"id": "theme",
+					"title": "Theme",
+					"section": "appearance",
+					"keywords": ["dark mode", "light mode", "system", "color scheme"]
+				},
+				{
+					"id": "color-theme",
+					"title": "Color theme",
+					"section": "appearance",
+					"keywords": ["palette", "dracula", "terminal colors", "code colors"]
+				},
+				{
+					"id": "accent-color",
+					"title": "Accent color",
+					"section": "appearance",
+					"keywords": ["highlight", "tint"]
+				},
+				{
+					"id": "sidebar-vibrancy",
+					"title": "Sidebar vibrancy",
+					"section": "appearance",
+					"keywords": ["translucent", "transparency", "blur", "glass"]
+				},
+				{
+					"id": "interface-text-size",
+					"title": "Interface text size",
+					"section": "appearance",
+					"keywords": ["font size", "zoom", "ui scale"]
+				},
+				{
+					"id": "chat-text-size",
+					"title": "Chat text size",
+					"section": "appearance",
+					"keywords": ["font size", "messages", "composer"]
+				},
+				{
+					"id": "usage-analytics",
+					"title": "Share usage analytics and crash reports",
+					"section": "privacy",
+					"keywords": ["telemetry", "tracking", "diagnostics", "data collection"]
+				},
+				{
+					"id": "kilo-account",
+					"title": "Kilo account",
+					"section": "account",
+					"keywords": ["sign in", "sign out", "log in", "log out", "email", "profile"]
+				},
+				{
+					"id": "add-ai-provider",
+					"title": "Add AI provider",
+					"section": "ai-providers",
+					"keywords": ["api key", "openai", "anthropic", "openrouter", "custom provider", "models"]
 				}
 			],
 			"kilo.shell/account-panel": [

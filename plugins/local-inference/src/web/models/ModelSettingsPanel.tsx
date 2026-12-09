@@ -326,6 +326,21 @@ export function ModelSettingsPanel({
 		commit(next);
 	};
 
+	const recipe = model.launchRecipe;
+	const recipeFlags = serializeLlamaFlags(recipe?.llamaFlags ?? {});
+	const contextLengthDefault = recipe?.contextLength ?? DEFAULT_CONTEXT_LENGTH;
+	const contextLengthLabel =
+		recipe?.contextLength !== undefined ? String(recipe.contextLength) : "Model default";
+	const temperatureDefault =
+		recipe?.sampling?.temperature ?? LLAMA_CPP_SAMPLING_DEFAULTS.temperature;
+	const topPDefault = recipe?.sampling?.topP ?? LLAMA_CPP_SAMPLING_DEFAULTS.topP;
+	const topKDefault = recipe?.sampling?.topK ?? LLAMA_CPP_SAMPLING_DEFAULTS.topK;
+	const minPDefault = recipe?.sampling?.minP ?? LLAMA_CPP_SAMPLING_DEFAULTS.minP;
+	const repeatPenaltyDefault =
+		recipe?.sampling?.repeatPenalty ?? LLAMA_CPP_SAMPLING_DEFAULTS.repeatPenalty;
+	const presencePenaltyDefault =
+		recipe?.sampling?.presencePenalty ?? LLAMA_CPP_SAMPLING_DEFAULTS.presencePenalty;
+
 	return (
 		<div className="flex min-w-0 flex-col gap-3">
 			<Tabs defaultValue="general" className="min-w-0 flex-col gap-4">
@@ -350,6 +365,14 @@ export function ModelSettingsPanel({
 						customized={Object.keys(settings.llamaFlags ?? {}).length}
 					/>
 				</TabsList>
+				{recipe ? (
+					<p
+						className="text-muted-foreground text-xs"
+						data-qa-id="local-model-settings-recipe-summary"
+					>
+						Defaults from {recipe.title}. Any value you change overrides the recipe.
+					</p>
+				) : null}
 
 				<TabsContent value="general" className="min-w-0">
 					<FieldGroup className="gap-4">
@@ -379,8 +402,8 @@ export function ModelSettingsPanel({
 							label="Context length"
 							description="Larger contexts use more memory and may reduce generation speed."
 							initialValue={settings.contextLength}
-							fallbackValue={DEFAULT_CONTEXT_LENGTH}
-							automaticLabel="Model default"
+							fallbackValue={contextLengthDefault}
+							automaticLabel={contextLengthLabel}
 							min={MIN_CONTEXT_LENGTH}
 							max={MAX_CONTEXT_LENGTH}
 							step={256}
@@ -400,8 +423,8 @@ export function ModelSettingsPanel({
 							label="Temperature"
 							description="Lower values are more predictable; higher values produce more varied responses."
 							initialValue={settings.temperature}
-							fallbackValue={LLAMA_CPP_SAMPLING_DEFAULTS.temperature}
-							automaticLabel={String(LLAMA_CPP_SAMPLING_DEFAULTS.temperature)}
+							fallbackValue={temperatureDefault}
+							automaticLabel={String(temperatureDefault)}
 							min={0}
 							max={2}
 							step={0.1}
@@ -440,8 +463,8 @@ export function ModelSettingsPanel({
 							label="Top P"
 							description="Limits sampling to tokens within this cumulative probability."
 							initialValue={settings.topP}
-							fallbackValue={LLAMA_CPP_SAMPLING_DEFAULTS.topP}
-							automaticLabel={String(LLAMA_CPP_SAMPLING_DEFAULTS.topP)}
+							fallbackValue={topPDefault}
+							automaticLabel={String(topPDefault)}
 							min={0}
 							max={1}
 							step={0.01}
@@ -454,8 +477,8 @@ export function ModelSettingsPanel({
 							label="Top K"
 							description="Limits sampling to the most likely tokens; 0 disables the limit."
 							initialValue={settings.topK}
-							fallbackValue={LLAMA_CPP_SAMPLING_DEFAULTS.topK}
-							automaticLabel={String(LLAMA_CPP_SAMPLING_DEFAULTS.topK)}
+							fallbackValue={topKDefault}
+							automaticLabel={String(topKDefault)}
 							min={0}
 							max={100}
 							step={1}
@@ -469,8 +492,8 @@ export function ModelSettingsPanel({
 							label="Min P"
 							description="Filters tokens below this probability relative to the most likely token."
 							initialValue={settings.minP}
-							fallbackValue={LLAMA_CPP_SAMPLING_DEFAULTS.minP}
-							automaticLabel={String(LLAMA_CPP_SAMPLING_DEFAULTS.minP)}
+							fallbackValue={minPDefault}
+							automaticLabel={String(minPDefault)}
 							min={0}
 							max={1}
 							step={0.01}
@@ -483,8 +506,8 @@ export function ModelSettingsPanel({
 							label="Repetition penalty"
 							description="Higher values discourage repeated token sequences; 1.0 disables the penalty."
 							initialValue={settings.repeatPenalty}
-							fallbackValue={LLAMA_CPP_SAMPLING_DEFAULTS.repeatPenalty}
-							automaticLabel={String(LLAMA_CPP_SAMPLING_DEFAULTS.repeatPenalty)}
+							fallbackValue={repeatPenaltyDefault}
+							automaticLabel={String(repeatPenaltyDefault)}
 							min={0}
 							max={2}
 							step={0.1}
@@ -497,8 +520,8 @@ export function ModelSettingsPanel({
 							label="Presence penalty"
 							description="Higher values favor tokens that have not appeared yet; 0 disables the penalty."
 							initialValue={settings.presencePenalty}
-							fallbackValue={LLAMA_CPP_SAMPLING_DEFAULTS.presencePenalty}
-							automaticLabel={String(LLAMA_CPP_SAMPLING_DEFAULTS.presencePenalty)}
+							fallbackValue={presencePenaltyDefault}
+							automaticLabel={String(presencePenaltyDefault)}
 							min={0}
 							max={2}
 							step={0.1}
@@ -510,7 +533,22 @@ export function ModelSettingsPanel({
 				</TabsContent>
 
 				<TabsContent value="advanced" className="min-w-0">
-					<FieldGroup>
+					<FieldGroup className="gap-4">
+						{recipe && recipeFlags ? (
+							<Field className="gap-2">
+								<FieldLabel>Recipe Arguments</FieldLabel>
+								<pre
+									className="border-input bg-muted/40 text-muted-foreground overflow-x-auto rounded-md border px-3 py-2 font-mono text-xs leading-relaxed break-all whitespace-pre-wrap"
+									data-qa-id="local-model-settings-recipe-arguments"
+								>
+									{recipeFlags}
+								</pre>
+								<FieldDescription>
+									Applied automatically by {recipe.title}. Matching flags in Extra Arguments
+									override these values.
+								</FieldDescription>
+							</Field>
+						) : null}
 						<Field className="gap-3" data-invalid={Boolean(extraArgumentsError)}>
 							<FieldLabel htmlFor={`local-model-extra-arguments-${model.id}`}>
 								Extra Arguments

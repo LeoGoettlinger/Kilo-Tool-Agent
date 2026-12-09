@@ -19,6 +19,7 @@ import { openFile } from "../../shared/open-file.js";
 import { documentsUnavailable, type DocumentsHandle } from "../documents.js";
 import { FileLinkCandidatesDialog } from "./FileLinkCandidatesDialog.js";
 import { FileLinkChip, type FileLinkChipProps } from "./FileLinkChip.js";
+import { fileLinkResourceTarget, type SelectedResourceAction } from "./file-link-menu.js";
 import {
 	createFileMarkdownExtension,
 	type FileMarkdownLinkProps,
@@ -79,13 +80,19 @@ function notFoundMessage(relativePath: string, truncated: boolean): string {
 	return truncated ? `${message}. The search was incomplete.` : message;
 }
 
-type ResolvableFileLinkChipProps = Omit<FileLinkChipProps, "onOpenFile"> & {
+interface PendingFileLinkAction {
+	readonly allowLiteralFallback: boolean;
+	readonly failureMessage: string;
+	readonly run: (relativePath: string) => void;
+}
+
+type ResolvableFileLinkChipProps = Omit<FileLinkChipProps, "onOpenFile" | "resourceMenu"> & {
 	readonly linkContext: ChatFileLinkContext;
 };
 
 /**
- * Resolves a link against the workspace only when it is clicked, so rendering
- * a transcript never walks the workspace. An exact or single match opens
+ * Resolves a link against the workspace only when it is acted on, so rendering
+ * a transcript never walks the workspace. An exact or single match runs
  * directly, several matches open a picker, and no match reports the miss
  * without opening the Files pane.
  */
@@ -97,7 +104,10 @@ function ResolvableFileLinkChip({
 	const { documents, panes: panesOf } = useFileLinks();
 	const queryClient = useQueryClient();
 	const [pending, setPending] = useState(false);
-	const [candidates, setCandidates] = useState<readonly string[]>([]);
+	const [pendingAction, setPendingAction] = useState<{
+		readonly paths: readonly string[];
+		readonly run: (relativePath: string) => void;
+	} | null>(null);
 
 	const openResolvedFile = (relativePath: string) => {
 		const panes = panesOf();
@@ -110,7 +120,7 @@ function ResolvableFileLinkChip({
 		}).catch(() => toast.error(`Could not open ${relativePath}.`));
 	};
 
-	const resolveAndOpen = async () => {
+	const resolveAndRun = async (action: PendingFileLinkAction) => {
 		setPending(true);
 		await queryClient
 			.fetchQuery({
@@ -130,18 +140,49 @@ function ResolvableFileLinkChip({
 			.then((resolution) => {
 				const [onlyPath] = resolution.paths;
 				if (resolution.paths.length === 1 && onlyPath !== undefined) {
-					openResolvedFile(onlyPath);
+					action.run(onlyPath);
 				} else if (resolution.paths.length > 1) {
-					setCandidates(resolution.paths);
+					setPendingAction({ paths: resolution.paths, run: action.run });
+				} else if (action.allowLiteralFallback) {
+					action.run(fileTarget.relativePath);
 				} else {
 					toast.error(notFoundMessage(fileTarget.relativePath, resolution.truncated));
 				}
 			})
 			.catch(() => {
-				toast.error(`Could not open ${fileTarget.relativePath}.`);
+				if (action.allowLiteralFallback) {
+					action.run(fileTarget.relativePath);
+				} else {
+					toast.error(action.failureMessage);
+				}
 			})
 			.finally(() => setPending(false));
 	};
+
+	const openLink = () => {
+		void resolveAndRun({
+			allowLiteralFallback: false,
+			failureMessage: `Could not open ${fileTarget.relativePath}.`,
+			run: openResolvedFile,
+		});
+	};
+
+	const runResourceAction = (selected: SelectedResourceAction) =>
+		resolveAndRun({
+			// Path-copy actions still have a useful literal fallback when a file is missing.
+			allowLiteralFallback: selected.group === "path",
+			failureMessage: `Could not resolve ${fileTarget.relativePath}.`,
+			run: (relativePath) => {
+				const target = fileLinkResourceTarget(
+					linkContext.workSessionId,
+					fileTarget.workspaceDirectory,
+					relativePath,
+				);
+				void Promise.resolve()
+					.then(() => selected.contribution.implementation?.run(target, selected.choiceId))
+					.catch(() => undefined);
+			},
+		});
 
 	return (
 		<>
@@ -149,17 +190,22 @@ function ResolvableFileLinkChip({
 				{...props}
 				aria-busy={pending ? true : undefined}
 				fileTarget={fileTarget}
-				onOpenFile={() => void resolveAndOpen()}
+				onOpenFile={openLink}
+				resourceMenu={{
+					workSessionId: linkContext.workSessionId,
+					onRunResourceAction: runResourceAction,
+				}}
 			/>
-			{candidates.length > 0 ? (
+			{pendingAction ? (
 				<FileLinkCandidatesDialog
-					paths={candidates}
+					paths={pendingAction.paths}
 					onOpenChange={(open) => {
-						if (!open) setCandidates([]);
+						if (!open) setPendingAction(null);
 					}}
 					onSelect={(relativePath) => {
-						setCandidates([]);
-						openResolvedFile(relativePath);
+						const { run } = pendingAction;
+						setPendingAction(null);
+						run(relativePath);
 					}}
 				/>
 			) : null}

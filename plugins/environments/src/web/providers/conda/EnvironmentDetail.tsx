@@ -14,7 +14,10 @@ import {
 	Trash2Icon,
 } from "lucide-react";
 
-import { SettingsPageHeader } from "@kilo-desktop/ui/components/settings-page-header";
+import {
+	SettingsPageHeader,
+	useSettingsBreadcrumbs,
+} from "@kilo-desktop/ui/components/settings-page-header";
 import { Badge } from "@kilo-desktop/ui/components/badge";
 import { Button } from "@kilo-desktop/ui/components/button";
 import { Checkbox } from "@kilo-desktop/ui/components/checkbox";
@@ -601,6 +604,7 @@ function DetailHeading({
 	actions: ReactNode;
 	children?: ReactNode;
 }) {
+	useSettingsBreadcrumbs([{ label: displayName }], { onSectionSelect: onBack });
 	return (
 		<SettingsPageHeader
 			title={displayName}

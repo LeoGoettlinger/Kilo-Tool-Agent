@@ -57,7 +57,7 @@ function Activity() {
  * are metadata in the manifest; only the component and icon are code.
  */
 export const rightPanelWebEntry = definePlugin({
-	activate(sdk) {
+	register(sdk) {
 		sdk.extensions.implement(RightSidebarPanel, "notes", {
 			component: ScratchNotes,
 			icon: NotebookPenIcon,

@@ -1,8 +1,8 @@
 import {
 	KernelDataCollection,
 	KernelError,
+	type DomainObjectAccess,
 	type KernelLogger,
-	type PluginSdk,
 } from "@kilo-desktop/kernel";
 
 import type { CondaBackend } from "./CondaBackend";
@@ -155,7 +155,9 @@ export function pluginBridgeEnvironment(
  * without it. The release environment maps onto the bridge's telemetry
  * environment (`development`, else `production`).
  */
-export function bridgePreferences(sdk: PluginSdk): BridgePreferences | undefined {
+export function bridgePreferences(sdk: {
+	readonly domainObjects: DomainObjectAccess;
+}): BridgePreferences | undefined {
 	const consent = sdk.domainObjects.get(KernelDataCollection);
 	if (!consent) return undefined;
 	const state = consent.getState();

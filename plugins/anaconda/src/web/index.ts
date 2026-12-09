@@ -6,7 +6,7 @@ import { AnacondaAccountRow } from "./AnacondaAccountRow";
 
 /** kilo.anaconda's renderer entry: the Anaconda panel in Settings → Account. */
 export const anacondaWebEntry = definePlugin({
-	activate(sdk) {
+	register(sdk) {
 		sdk.extensions.implement(AccountPanel, ANACONDA_ACCOUNT_PANEL, AnacondaAccountRow);
 	},
 });

@@ -64,6 +64,8 @@ export type KiloModelCatalog = {
 	connected?: readonly string[];
 	providerReady?: boolean;
 	organizationId?: string | null;
+	/** Kilo stopped accepting the sign-in; it may list no Kilo models meanwhile. */
+	kiloSignInExpired?: boolean;
 };
 
 const EFFORT_LABELS: Record<string, string> = {
@@ -143,6 +145,7 @@ export interface CatalogAccount {
 	/** Kilo's gateway answers (null while unknown). */
 	readonly providerReady?: boolean;
 	readonly organizationId?: string | null;
+	readonly kiloSignInExpired?: boolean;
 }
 
 /**
@@ -196,6 +199,7 @@ export function buildCatalogFromModels(
 		connected: providers.map(({ id }) => id),
 		...(account.providerReady === undefined ? {} : { providerReady: account.providerReady }),
 		...(account.organizationId === undefined ? {} : { organizationId: account.organizationId }),
+		...(account.kiloSignInExpired ? { kiloSignInExpired: true } : {}),
 	};
 }
 

@@ -8,6 +8,7 @@ import { terminalFrameConnectSchema } from "../contracts/frame";
 import { TERMINAL_PROTOCOL_VERSION } from "../contracts/session";
 import {
 	DARK_THEME,
+	loadedFrame,
 	readyFrame,
 	renderTerminalHost,
 	stubTerminalOrigin,
@@ -190,5 +191,90 @@ describe("TerminalView", () => {
 		await renderTerminalHost();
 
 		await expect.element(page.getByTestId("terminal-desktop-required")).toBeVisible();
+	});
+
+	it("keeps a connected frame alive across Activity hide/show without pinging or reconnecting", async () => {
+		stubTerminalOrigin();
+		const view = await renderTerminalHost();
+		await expect.element(page.getByTestId("terminal-frame")).toBeVisible();
+
+		const { frame, postMessage } = await readyFrame();
+		await vi.waitFor(() => expect(view.opened).toHaveBeenCalledOnce());
+		postMessage.mockClear();
+
+		view.rerender({}, "hidden");
+		view.rerender({}, "visible");
+		await expect.element(page.getByTestId("terminal-frame")).toBeVisible();
+
+		expect(terminalFrame()).toBe(frame);
+		expect(postMessage).not.toHaveBeenCalled();
+		expect(view.opened).toHaveBeenCalledOnce();
+	});
+
+	it("pings an already-loaded frame that finished loading while hidden under Activity", async () => {
+		stubTerminalOrigin();
+		const view = await renderTerminalHost({}, { activityMode: "hidden" });
+
+		// The frame loads while Activity keeps effects disconnected, so its initial ready is missed.
+		const { frame, postMessage } = await loadedFrame();
+		expect(view.opened).not.toHaveBeenCalled();
+
+		view.rerender({}, "visible");
+		await expect.element(page.getByTestId("terminal-frame")).toBeVisible();
+
+		await vi.waitFor(() =>
+			expect(postMessage).toHaveBeenCalledWith(
+				{ type: "terminal:ping", protocolVersion: TERMINAL_PROTOCOL_VERSION },
+				window.location.origin,
+			),
+		);
+
+		// Once the frame answers the ping with terminal:ready, the port connects.
+		window.dispatchEvent(
+			new MessageEvent("message", {
+				origin: window.location.origin,
+				source: frame.contentWindow,
+				data: { type: "terminal:ready", protocolVersion: TERMINAL_PROTOCOL_VERSION },
+			}),
+		);
+		await vi.waitFor(() => expect(view.opened).toHaveBeenCalledOnce());
+	});
+
+	it("pings and reconnects if the frame reloads while hidden under Activity", async () => {
+		stubTerminalOrigin();
+		const view = await renderTerminalHost({
+			workspaceId: "ws_1",
+			directory: "/workspace-one",
+		});
+		await expect.element(page.getByTestId("terminal-frame")).toBeVisible();
+
+		const initial = await readyFrame();
+		await vi.waitFor(() => expect(view.opened).toHaveBeenCalledOnce());
+
+		view.rerender({ workspaceId: "ws_1", directory: "/workspace-one" }, "hidden");
+		// Simulate an ancestor moving the iframe in the DOM while hidden, resetting its browsing context.
+		initial.frame.parentElement!.appendChild(initial.frame);
+		const reloaded = await loadedFrame();
+		expect(view.opened).toHaveBeenCalledOnce();
+
+		view.rerender({ workspaceId: "ws_1", directory: "/workspace-one" }, "visible");
+		await expect.element(page.getByTestId("terminal-frame")).toBeVisible();
+
+		await vi.waitFor(() =>
+			expect(reloaded.postMessage).toHaveBeenCalledWith(
+				{ type: "terminal:ping", protocolVersion: TERMINAL_PROTOCOL_VERSION },
+				window.location.origin,
+			),
+		);
+
+		window.dispatchEvent(
+			new MessageEvent("message", {
+				origin: window.location.origin,
+				source: reloaded.frame.contentWindow,
+				data: { type: "terminal:ready", protocolVersion: TERMINAL_PROTOCOL_VERSION },
+			}),
+		);
+		await vi.waitFor(() => expect(view.opened).toHaveBeenCalledTimes(2));
+		expect(view.opened.mock.lastCall?.[0]).not.toHaveProperty("cwd");
 	});
 });

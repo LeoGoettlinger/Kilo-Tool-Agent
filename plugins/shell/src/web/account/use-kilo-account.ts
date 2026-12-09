@@ -18,10 +18,14 @@ export interface KiloAccountView {
 	readonly signedIn: boolean | null;
 	readonly profile: KiloProfile | null;
 	readonly profileError: string | null;
+	/** Signed out because Kilo stopped accepting the sign-in. */
+	readonly signInExpired: boolean;
 	readonly deviceSignIn: DeviceSignInState;
 	readonly organizationError: AccountState["organizationError"];
 	readonly refreshing: boolean;
 	readonly switchingOrganization: boolean;
+	/** A managed sign-out that needs another try; the account state is unchanged. */
+	readonly signOutError: string | null;
 	signIn(): void;
 	cancelSignIn(): void;
 	signOut(): void;
@@ -36,10 +40,12 @@ const UNAVAILABLE: AccountState = {
 	signedIn: null,
 	profile: null,
 	profileError: null,
+	signInExpired: false,
 	deviceSignIn: { status: "idle" },
 	organizationError: null,
 	refreshing: false,
 	switchingOrganization: false,
+	signOutError: null,
 };
 
 const selectAccount = (state: AccountState) => state;
@@ -72,10 +78,12 @@ export function useKiloAccount(): KiloAccountView {
 		signedIn: state.signedIn,
 		profile: state.signedIn ? state.profile : null,
 		profileError: state.profileError,
+		signInExpired: state.signInExpired,
 		deviceSignIn: state.deviceSignIn,
 		organizationError: state.organizationError,
 		refreshing: state.refreshing,
 		switchingOrganization: state.switchingOrganization,
+		signOutError: state.signOutError,
 		signIn: () => call((methods) => methods.signIn(undefined)),
 		cancelSignIn: () => call((methods) => methods.cancelSignIn(undefined)),
 		signOut: () => call((methods) => methods.signOut(undefined)),

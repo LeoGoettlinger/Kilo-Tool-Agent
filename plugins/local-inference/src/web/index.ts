@@ -23,7 +23,7 @@ export { LocalModelServerSettings } from "./settings/LocalModelServerSettings";
  * the agent happens in main, through kilo.shell's navigation.
  */
 export const localInferenceWebEntry = definePlugin({
-	activate(sdk) {
+	register(sdk) {
 		sdk.extensions.implement(SettingsSection, LOCAL_MODEL_SERVER_SETTINGS_SECTION, {
 			component: LocalModelServerSettings,
 			icon: ServerIcon,

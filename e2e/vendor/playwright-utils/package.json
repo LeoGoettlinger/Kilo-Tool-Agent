@@ -1,0 +1,64 @@
+{
+	"name": "@anaconda/playwright-utils",
+	"version": "2.1.0",
+	"private": true,
+	"description": "Temporarily vendored compiled output of @anaconda/playwright-utils@2.1.0",
+	"author": "Anaconda, Inc.",
+	"license": "SEE LICENSE IN ../../../LICENSE.md",
+	"main": "./lib/index.js",
+	"types": "./lib/index.d.ts",
+	"exports": {
+		".": {
+			"types": "./lib/index.d.ts",
+			"default": "./lib/index.js"
+		},
+		"./package.json": "./package.json",
+		"./action-utils": {
+			"types": "./lib/utils/action-utils.d.ts",
+			"default": "./lib/utils/action-utils.js"
+		},
+		"./assert-utils": {
+			"types": "./lib/utils/assert-utils.d.ts",
+			"default": "./lib/utils/assert-utils.js"
+		},
+		"./element-utils": {
+			"types": "./lib/utils/element-utils.d.ts",
+			"default": "./lib/utils/element-utils.js"
+		},
+		"./locator-utils": {
+			"types": "./lib/utils/locator-utils.d.ts",
+			"default": "./lib/utils/locator-utils.js"
+		},
+		"./page-utils": {
+			"types": "./lib/utils/page-utils.d.ts",
+			"default": "./lib/utils/page-utils.js"
+		},
+		"./api-utils": {
+			"types": "./lib/utils/api-utils.d.ts",
+			"default": "./lib/utils/api-utils.js"
+		},
+		"./constants": {
+			"types": "./lib/constants/index.d.ts",
+			"default": "./lib/constants/index.js"
+		},
+		"./setup": {
+			"types": "./lib/setup/index.d.ts",
+			"default": "./lib/setup/index.js"
+		},
+		"./custom-logger": {
+			"types": "./lib/setup/custom-logger.d.ts",
+			"default": "./lib/setup/custom-logger.js"
+		},
+		"./types": {
+			"types": "./lib/types/optional-parameter-types.d.ts",
+			"default": "./lib/types/optional-parameter-types.js"
+		}
+	},
+	"dependencies": {
+		"tslib": "2.9.1",
+		"winston": "3.19.0"
+	},
+	"peerDependencies": {
+		"@playwright/test": "^1.61.0"
+	}
+}

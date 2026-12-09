@@ -74,13 +74,14 @@ const appIcon =
 		? [path.join(packageRoot, `assets/${macIcon}`), path.join(packageRoot, "assets/icon.icns")]
 		: path.join(packageRoot, "assets/icon");
 
+const publishingSavedMakeResults = process.env.KILO_FORGE_PUBLISH_FROM_MAKE === "true";
 // kilo.notebook's runtimed daemon, notebook UI and Kilo plugin (staged by its
 // prepare-assets), and the native packages its main process and the Kilo
 // server load from outside ASAR.
-const notebookPackaging = createNotebookPackagingPlan();
+const notebookPackaging = publishingSavedMakeResults ? undefined : createNotebookPackagingPlan();
 // kilo.environments' conda bridge (staged by its prepare-assets) and the
 // third-party notices its payload carries.
-const bridgePackaging = createBridgePackagingPlan();
+const bridgePackaging = publishingSavedMakeResults ? undefined : createBridgePackagingPlan();
 const parcelWatcherBindingPackages = [
 	"@parcel/watcher-android-arm64",
 	"@parcel/watcher-darwin-arm64",
@@ -107,7 +108,7 @@ const asarUnpackPackages = [
 	...parcelWatcherBindingPackages,
 	// kilo.terminal's shells.
 	"node-pty",
-	...notebookPackaging.asarUnpackPackages,
+	...(notebookPackaging?.asarUnpackPackages ?? []),
 ];
 // Shared by the DEB and RPM makers: both install the same app under /usr/lib.
 const linuxPackageOptions = {
@@ -128,8 +129,8 @@ const extraResources = [
 	path.join(workspaceRoot, "plugins/core/resources/kilo"),
 	// kilo.terminal's frame, served on its embedded host from the app's resources.
 	path.join(workspaceRoot, "plugins/terminal/resources/terminal"),
-	...notebookPackaging.extraResources,
-	...bridgePackaging.extraResources,
+	...(notebookPackaging?.extraResources ?? []),
+	...(bridgePackaging?.extraResources ?? []),
 ];
 
 // Vite `build.license` lists of every bundle that ships, read by
@@ -301,7 +302,7 @@ const config: ForgeConfig = {
 					bundleLicenseFiles: shippedBundleLicenseFiles(buildPath),
 					packageSearchRoots: [path.join(workspaceRoot, "node_modules")],
 					workspacePackageNames,
-					componentNotices: bridgePackaging.notices
+					componentNotices: bridgePackaging?.notices
 						? [
 								{
 									title: "Conda bridge (bridge/)",
@@ -388,6 +389,14 @@ const config: ForgeConfig = {
 			},
 		},
 		{
+			name: "@electron-forge/maker-wix",
+			platforms: ["win32"],
+			config: {
+				language: 1033,
+				manufacturer: "Anaconda, Inc.",
+			},
+		},
+		{
 			name: "@electron-forge/maker-deb",
 			platforms: ["linux"],
 			config: {
@@ -396,6 +405,70 @@ const config: ForgeConfig = {
 					maintainer: "Anaconda, Inc.",
 					version: appVersion,
 				},
+			},
+		},
+		{
+			name: "@reforged/maker-appimage",
+			platforms: ["linux"],
+			config: {
+				options: {
+					...linuxPackageOptions,
+					compressor: "xz",
+				},
+			},
+		},
+		{
+			name: "@electron-forge/maker-flatpak",
+			platforms: ["linux"],
+			config: {
+				// flatpak-maker forwards the entire maker config to the installer,
+				// which reads manifest modules from the top level (not options).
+				...{
+					modules: [
+						{
+							name: "zypak",
+							buildsystem: "simple",
+							"build-options": { env: { CXX: "g++" } },
+							"build-commands": [
+								"sed -i 's/clang++/g++/g' Makefile",
+								"sed -i 's/ -Werror//g' Makefile",
+								"sed -i '/#include <sys\\/socket.h>/a #include <optional>' src/base/socket.cc",
+								"sed -i '/#include <vector>/a #include <optional>' src/base/socket.h",
+								"sed -i '/#pragma once/a #include <optional>' src/dbus/bus_readable_message.h",
+								"sed -i '/#pragma once/a #include <optional>' src/dbus/bus_writable_message.h",
+								"sed -i 's/data->exit_status != -1/data->exit_status != static_cast<uint32_t>(-1)/' src/preload/host/spawn_strategy/supervisor.cc",
+								"sed -i 's/<< \\*error/<< error->message().value_or(std::string_view{})/g' src/helper/spawn_latest.cc src/dbus/flatpak_portal_proxy.cc src/preload/host/spawn_strategy/supervisor.cc",
+								"make CXX=g++",
+								"make install",
+							],
+							sources: [
+								{
+									type: "git",
+									url: "https://github.com/refi64/zypak",
+									tag: "v2021.02",
+								},
+							],
+						},
+					],
+				},
+				options: {
+				...linuxPackageOptions,
+				id: identity.appBundleId,
+				base: "org.electronjs.Electron2.BaseApp",
+				baseVersion: "26.08",
+				runtime: "org.freedesktop.Platform",
+				runtimeVersion: "26.08",
+				sdk: "org.freedesktop.Sdk",
+				finishArgs: [
+					"--share=network",
+					"--share=ipc",
+					"--socket=x11",
+					"--socket=wayland",
+					"--socket=pulseaudio",
+					"--device=dri",
+					"--filesystem=home",
+				],
+			},
 			},
 		},
 		{
@@ -472,6 +545,8 @@ const config: ForgeConfig = {
 			if (platform !== "win32") return;
 			const locateDll = createVisualStudioRedistLocator();
 			for (const outputPath of outputPaths) {
+				// Each output copies into its own folder, but one at a time keeps failures readable.
+				// react-doctor-disable-next-line react-doctor/async-await-in-loop
 				await bundleVcRuntime(outputPath, locateDll);
 			}
 		},
@@ -480,6 +555,8 @@ const config: ForgeConfig = {
 			for (const result of makeResults) {
 				for (const artifact of result.artifacts) {
 					if (artifact.toLowerCase().endsWith(".exe")) {
+						// The signing service takes one file at a time.
+						// react-doctor-disable-next-line react-doctor/async-await-in-loop
 						await signWindowsFile(artifact);
 					}
 				}
@@ -489,4 +566,6 @@ const config: ForgeConfig = {
 	},
 };
 
-export default config;
+export default publishingSavedMakeResults
+	? { outDir: "out/verified-publish", publishers: config.publishers }
+	: config;

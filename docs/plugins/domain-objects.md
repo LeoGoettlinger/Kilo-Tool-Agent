@@ -62,27 +62,46 @@ export const HELLO_DEFINITIONS: PluginDefinitions = { domainObjects: [Greetings]
 
 ## Providing it
 
-In the home process, at activation:
+In the home process, at activation, pass a factory
+`(ctx) => ({ initialState, methods, start? })`:
 
 ```ts
-const greetings = sdk.domainObjects.provide(Greetings, {
+sdk.domainObjects.provide(Greetings, (ctx) => ({
 	initialState: { count: 0, last: null },
 	methods: {
-		greet: ({ name }, caller) => {
-			greetings.setState({ count: greetings.state.count + 1, last: name });
-			greetings.emit("greeted", { name });
+		greet: ({ name }) => {
+			ctx.setState({ count: ctx.state.count + 1, last: name });
+			ctx.emit("greeted", { name });
 			return `Hello, ${name}!`;
 		},
-		reset: () => greetings.setState({ count: 0, last: null }),
+		reset: () => ctx.setState({ count: 0, last: null }),
 	},
-});
+	start() {
+		// Subscriptions on `ctx` are attributed to `Greetings` and disposed when it is withdrawn.
+		ctx.domainObjects.track(OtherDomain, {
+			added: (handle) => handle.on("changed", () => ctx.setState({ count: 0, last: null })),
+			removed: () => {},
+		});
+	},
+}));
 ```
 
-The provider handle has `state`, `setState(next)`, `update(fn)` and
-`emit(event, payload)`. The object is withdrawn when your plugin
-deactivates. Persist what must survive a restart in your own storage
-(`mainHost(sdk).storage.kv`), as the [example](../../examples/hello-plugin)
-does.
+`ctx` carries `state`, `setState(next)`, `update(fn)`, `emit(event, payload)`,
+`domainObjects` (`get`/`track`/`resolve` attributed to this domain object),
+`extensions`, `context`, `host`, `ports`, `logger`, and `onDispose`. `start()`
+runs immediately after `initialState` is registered (if `start()` throws, the
+object is withdrawn and its `ctx` disposers are rolled back). The object is
+withdrawn when your plugin deactivates. Persist what must survive a restart in
+your own storage (`mainHost(ctx).storage.kv`), as the
+[example](../../examples/hello-plugin) does.
+
+For imperative contributions (`kernel/command`, `kilo.core/tool`,
+`kernel/service`, etc.) that subscribe to domain objects, use
+`sdk.extensions.implementWith(Point, id, (ctx) => impl)` so subscriptions are
+attributed to the contribution and disposed when it is unbound. React
+contributions rendered through `RenderContribution` receive a
+contribution-scoped SDK automatically via `useDomainObject` /
+`useDomainObjectState`.
 
 ### Callers and permissions
 
@@ -117,23 +136,31 @@ code and message reach the caller in any process.
 
 ## Using it
 
-From any plugin, any process:
+From another domain object's factory (`ctx`) — or an imperative contribution
+(`sdk.extensions.implementWith`):
 
 ```ts
-const greetings = sdk.domainObjects.get(Greetings); // null when nobody provides it
+const greetings = ctx.domainObjects.get(Greetings); // null when nobody provides it
 if (greetings) {
 	await greetings.methods.greet({ name: "Ada" });
 	greetings.getState().count;
-	greetings.subscribe((state) => render(state));
+	greetings.subscribe((state) => sync(state));
 	greetings.on("greeted", ({ name }) => console.log(name));
 }
 ```
 
-Subscriptions made through `sdk` are removed when your plugin deactivates.
-To bind to a provider that may appear late or go away, use
-`sdk.domainObjects.track(Greetings, { added(handle) {…}, removed() {…} })`;
-`added` runs at once if the provider already exists. Subscribe inside
-`added`: a provider that is withdrawn and provided again starts with no
+Do not subscribe (`subscribe`, `on`, or `track`) on the plugin's root `sdk` in
+`activate()`: plugins are assembly-time delivery units, and live subscriptions
+belong to a domain object (`ctx`), a mounted React view (`RenderContribution` +
+`useDomainObject` / `useDomainObjectState`), or an imperative contribution
+(`implementWith`).
+
+Subscriptions made through `ctx` are removed automatically when that domain
+object is withdrawn (or when its plugin deactivates). To bind to a provider
+that may appear late or go away, use
+`ctx.domainObjects.track(Greetings, { added(handle) {…}, removed() {…} })`
+inside `start()`; `added` runs at once if the provider already exists. Subscribe
+inside `added`: a provider that is withdrawn and provided again starts with no
 listeners.
 
 Listeners run in the order they subscribed, and each one is isolated: one
@@ -231,11 +258,11 @@ permissioned host primitives listed in the
 The kernel names these so no plugin has to depend on the vendors behind
 them. Vendors plug in from above:
 
-| Domain object      | Filled by                                                                                       | Use it to                                                                                                                                                  |
-| ------------------ | ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `kernel/identity`  | `kernel/identity-provider` (exclusive: the primary account), `kernel/linked-account` (additive) | Read who the user is: `{ primary, linked }`, each an account (`id`, `email`, `name`, `organization`, `attributes`) with the contribution it came from.     |
-| `kernel/flags`     | `kernel/flag` (declarations, from manifests), `kernel/flag-source` (exclusive: the evaluator)   | Read a flag (`lookup(id)`), or gate on the `kernel/flag:<id>` context key. Without a source every flag has its declared default; host overrides win.       |
-| `kernel/telemetry` | `kernel/telemetry-event` (declarations, from manifests), `kernel/telemetry-sink` (additive)     | `track({ event, data })` with the id of an event your manifest declares. Nothing is sent without consent (`kernel/data-collection`); sinks never fail you. |
+| Domain object      | Filled by                                                                                       | Use it to                                                                                                                                                                                                                                                                                                           |
+| ------------------ | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kernel/identity`  | `kernel/identity-provider` (exclusive: the primary account), `kernel/linked-account` (additive) | Read who the user is: `{ primary, linked }`, each an account (`id`, `email`, `name`, `organization`, `attributes`) with the contribution it came from.                                                                                                                                                              |
+| `kernel/flags`     | `kernel/flag` (declarations, from manifests), `kernel/flag-source` (exclusive: the evaluator)   | Read a flag (`lookup(id)`), or gate on the `kernel/flag:<id>` context key. Without a source every flag has its declared default; host overrides win. The active source is identified after initial plugin activation and may implement `dispose()`, awaited when unbound or at quit after background services stop. |
+| `kernel/telemetry` | `kernel/telemetry-event` (declarations, from manifests), `kernel/telemetry-sink` (additive)     | `track({ event, data })` with the id of an event your manifest declares. Nothing is sent without consent (`kernel/data-collection`); sinks never fail you. A sink may implement `flush()`, awaited at quit after background services stop.                                                                          |
 
 ```jsonc
 "contributes": {

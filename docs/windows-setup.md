@@ -68,10 +68,6 @@ Install Visual Studio from https://visualstudio.microsoft.com/
 
 During installation the setup wizard will prompt you to select workloads. Check **Desktop development with C++** — this installs the MSVC compiler and Windows SDK needed to build native Node modules.
 
-## Package Registry Access
-
-`pnpm install` needs a GitHub token for the GitHub Packages registry. Follow the token step in [CONTRIBUTING.md](../CONTRIBUTING.md#1-install-dependencies), then restart your terminal.
-
 ## Running the App
 
 Once everything is installed and your terminal is restarted:

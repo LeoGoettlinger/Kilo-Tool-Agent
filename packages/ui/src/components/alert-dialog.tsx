@@ -2,6 +2,7 @@ import * as React from "react";
 import { AlertDialog as AlertDialogPrimitive } from "@base-ui/react/alert-dialog";
 
 import { cn } from "@kilo-desktop/ui/lib/utils";
+import { useModalLayerRef } from "@kilo-desktop/ui/lib/modal-stack";
 import { Button } from "@kilo-desktop/ui/components/button";
 
 function AlertDialog({ ...props }: AlertDialogPrimitive.Root.Props) {
@@ -16,12 +17,18 @@ function AlertDialogPortal({ ...props }: AlertDialogPrimitive.Portal.Props) {
 	return <AlertDialogPrimitive.Portal data-slot="alert-dialog-portal" {...props} />;
 }
 
-function AlertDialogOverlay({ className, ...props }: AlertDialogPrimitive.Backdrop.Props) {
+function AlertDialogOverlay({
+	className,
+	// local: keep the scrim on nested alert dialogs so confirmations over another modal dim the parent behind them.
+	forceRender = true,
+	...props
+}: AlertDialogPrimitive.Backdrop.Props) {
 	return (
 		<AlertDialogPrimitive.Backdrop
 			data-slot="alert-dialog-overlay"
+			forceRender={forceRender}
 			className={cn(
-				"fixed inset-0 isolate z-50 bg-black/10 duration-100 supports-backdrop-filter:backdrop-blur-xs data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
+				"fixed inset-0 isolate z-50 bg-black/20 duration-100 dark:bg-black/30 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
 				className,
 			)}
 			{...props}
@@ -30,16 +37,22 @@ function AlertDialogOverlay({ className, ...props }: AlertDialogPrimitive.Backdr
 }
 
 function AlertDialogContent({
+	ref,
 	className,
 	size = "default",
+	container,
 	...props
 }: AlertDialogPrimitive.Popup.Props & {
 	size?: "default" | "sm";
+	// local: portal container, for dialogs opened inside a layered surface (not in stock).
+	container?: AlertDialogPrimitive.Portal.Props["container"] | undefined;
 }) {
+	const popupRef = useModalLayerRef(ref);
 	return (
-		<AlertDialogPortal>
+		<AlertDialogPortal container={container}>
 			<AlertDialogOverlay />
 			<AlertDialogPrimitive.Popup
+				ref={popupRef}
 				data-slot="alert-dialog-content"
 				data-size={size}
 				// local: minmax(0,1fr) columns so nowrap/truncated content cannot widen the dialog past max-w.

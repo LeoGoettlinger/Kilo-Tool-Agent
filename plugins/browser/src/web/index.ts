@@ -31,7 +31,7 @@ export async function openBrowser(sdk: PluginSdk): Promise<void> {
  * Browser.
  */
 export const browserWebEntry = definePlugin({
-	activate(sdk) {
+	register(sdk) {
 		sdk.extensions.implement(PaneKind, "browser", { component: BrowserPane, icon: BrowserIcon });
 		sdk.extensions.implement(
 			MarkdownExtension,

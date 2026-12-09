@@ -279,6 +279,25 @@ describe("the plan pane", () => {
 			.toEqual({ answers: [["Continue here"]] });
 	});
 
+	it("reads the plan in Reading Mode from its paragraph rail, with Aa inside Reading Mode only", async () => {
+		const fake = server(planTurn());
+		await show(fake, { otherPanes: [planPaneOf("ses_a")] });
+		await expect.element(planPane().getByText("Patch the session check"), WAIT).toBeVisible();
+		await expect
+			.element(planPane().getByTestId("chat-reading-plan-trigger"))
+			.not.toBeInTheDocument();
+
+		await planPane().getByText("Patch the session check").hover();
+		await planPane().getByRole("button", { name: "Read from here" }).click();
+
+		const content = page.getByTestId("chat-focus-content");
+		await expect.element(content.getByText("Patch the session check")).toBeVisible();
+		await expect.element(content.getByTestId("chat-focus-plan")).toBeInTheDocument();
+		await expect.element(page.getByTestId("chat-reading-focus-trigger")).toBeVisible();
+		await userEvent.keyboard("{Escape}");
+		await expect.element(page.getByTestId("shell-takeover")).not.toBeInTheDocument();
+	});
+
 	it("brings the agent pane's agent along when the plan is approved there", async () => {
 		const fake = server(planTurn());
 		await show(fake, { otherPanes: [planPaneOf("ses_a")] });

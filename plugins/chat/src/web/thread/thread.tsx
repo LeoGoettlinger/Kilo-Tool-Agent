@@ -9,17 +9,29 @@ import { ArrowDownIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type FC, type RefObject } from "react";
 import { createPortal } from "react-dom";
 
+import { useContextKey } from "@kilo-desktop/kernel/web";
 import { useFindScopeOpen } from "@kilo-desktop/ui/components/find-bar";
+import { menuSurface } from "@kilo-desktop/ui/lib/menu-styles";
 import { cn } from "@kilo-desktop/ui/lib/utils";
 
 import { ComposerHeader } from "../checkpoints/composer-header";
 import { Composer } from "../composer/composer";
 import { ComposerFooter } from "../composer/composer-footer";
 import { OpenCodeComposerInteraction } from "../interactions/opencode-composer-interaction";
+import {
+	ReplyFocusPortal,
+	TranscriptFocusRail,
+	useTranscriptReading,
+} from "../reading/reply-focus";
+import { useChatReading } from "../reading/chat-reading";
+import { useOlderHistoryStatus } from "../runtime/use-optional-opencode-runtime-extras";
+import { useExcerptPasteTelemetry } from "../reading/excerpt-paste";
+import { SavedLayer } from "../saved/saved-layer";
+import { useRevealRequests } from "../saved/use-reveal-requests";
 import { ManualDisclosureMemoryProvider } from "../tools/activity-group";
 import { ConversationMapRail } from "./conversation-map-rail";
 import { WindowedMessages } from "./message-window";
-import { ThreadMessage } from "./messages";
+import { ThreadMessage, UnansweredTurnError } from "./messages";
 import { OlderHistoryStatus } from "./older-history-status";
 import { TooltipIconButton } from "./tooltip-icon-button";
 
@@ -71,6 +83,8 @@ function useThreadHeightVariable(ref: RefObject<HTMLDivElement | null>) {
 	}, [ref]);
 }
 
+const selectHasMessages = (s: AssistantState) => s.thread.messages.length > 0;
+
 const COMPOSER_INSET_VAR = "--composer-inset";
 
 /**
@@ -94,12 +108,17 @@ function useComposerInsetVariable(
 }
 
 const SCROLLBAR_GUTTER_VAR = "--transcript-scrollbar-gutter";
+const THREAD_SIDE_PADDING_VAR = "--thread-side-padding";
+/** Minimum visual inset from each pane edge to the chat column, regardless of scrollbar mode. */
+const THREAD_SIDE_INSET_PX = 16;
+/** Minimum padding kept inside the scrollbar gutter so content never touches a classic scrollbar. */
+const THREAD_MIN_SIDE_PADDING_PX = 4;
 
 /**
  * Publishes the width of each of the transcript's scrollbar gutters so the
- * dock can stop short of them: it floats over the scroller, so at full pane
- * width it covered the scrollbar's lower end, where the thumb sits while the
- * reader is at the bottom.
+ * dock can stop short of them, along with the remaining side padding needed to
+ * keep the chat column at the same distance from the pane edges whether OS
+ * scrollbars are classic (reserving a gutter) or overlay (0px gutter).
  */
 function useScrollbarGutterVariable(
 	rootRef: RefObject<HTMLDivElement | null>,
@@ -112,7 +131,9 @@ function useScrollbarGutterVariable(
 		const publish = () => {
 			// Both edges reserve a gutter (scrollbar-gutter: stable both-edges).
 			const gutter = (viewport.offsetWidth - viewport.clientWidth) / 2;
+			const sidePadding = Math.max(THREAD_MIN_SIDE_PADDING_PX, THREAD_SIDE_INSET_PX - gutter);
 			root.style.setProperty(SCROLLBAR_GUTTER_VAR, `${gutter}px`);
+			root.style.setProperty(THREAD_SIDE_PADDING_VAR, `${sidePadding}px`);
 		};
 		publish();
 		if (typeof ResizeObserver === "undefined") return;
@@ -122,12 +143,33 @@ function useScrollbarGutterVariable(
 	}, [rootRef, viewportRef]);
 }
 
+const THREAD_COLUMN_WIDTH_CLASS =
+	"w-full max-w-[calc(var(--thread-max-width)+2*var(--thread-side-padding,1rem))] px-[var(--thread-side-padding,1rem)]";
+
 export const Thread: FC = () => {
 	const isDraft = useAuiState(isDraftView);
 	const rootRef = useRef<HTMLDivElement>(null);
 	const viewportRef = useRef<HTMLDivElement>(null);
 	const [dock, setDock] = useState<HTMLDivElement | null>(null);
 	useThreadHeightVariable(rootRef);
+	const [column, setColumn] = useState<HTMLDivElement | null>(null);
+	const reading = useTranscriptReading(column);
+	const chatReading = useChatReading();
+	const secondary = useContextKey("kernel/secondaryWindow");
+	const [toastSlot, setToastSlot] = useState<HTMLDivElement | null>(null);
+	const viewport = () => column?.closest('[data-slot="aui_thread-viewport"]') ?? null;
+	const hasMessages = useAuiState(selectHasMessages);
+	const historyLoading = useOlderHistoryStatus() === "loading";
+	useRevealRequests(
+		chatReading?.reading.saved?.reveals,
+		chatReading?.chatId ?? null,
+		viewport,
+		hasMessages && !historyLoading,
+	);
+	useAuiEvent("composer.send", () => {
+		if (chatReading) chatReading.reading.notePromptSent(chatReading.workSessionId);
+	});
+	useExcerptPasteTelemetry(rootRef, chatReading?.reading);
 	useComposerInsetVariable(rootRef, dock);
 	useScrollbarGutterVariable(rootRef, viewportRef);
 
@@ -165,12 +207,25 @@ export const Thread: FC = () => {
 				/>
 				{isDraft ? null : <ConversationMapRail />}
 				<div
+					ref={setColumn}
 					data-slot="aui_thread-column"
-					className="mx-auto flex w-full max-w-(--thread-max-width) flex-1 flex-col px-1 pt-4"
+					className={cn("relative mx-auto flex flex-1 flex-col pt-4", THREAD_COLUMN_WIDTH_CLASS)}
 				>
-					<div data-slot="aui_message-group" className={cn("mb-16", MESSAGE_GROUP_CLASS)}>
-						<TranscriptMessages />
-					</div>
+					{reading.available ? <TranscriptFocusRail column={column} enter={reading.enter} /> : null}
+					<ReplyFocusPortal />
+					<SavedLayer
+						saved={chatReading?.reading.saved}
+						workSessionId={chatReading?.workSessionId ?? ""}
+						chatId={chatReading?.chatId ?? null}
+						root={column}
+						surface="chat"
+						toastSlot={toastSlot}
+						canView={!secondary}
+					>
+						<div data-slot="aui_message-group" className={cn("mb-16", MESSAGE_GROUP_CLASS)}>
+							<TranscriptMessages />
+						</div>
+					</SavedLayer>
 					<div aria-hidden className="h-(--composer-inset) shrink-0" />
 				</div>
 				{/* Not ThreadPrimitive.ViewportFooter: autoscroll counts the footer's height as
@@ -181,8 +236,21 @@ export const Thread: FC = () => {
 				    flickers on macOS while it scrolls. */}
 				{dock
 					? createPortal(
-							<div className="aui-thread-viewport-footer pointer-events-auto relative flex w-full max-w-(--thread-max-width) flex-col gap-4 px-1 pb-1.5">
-								<ThreadScrollToBottom />
+							<div
+								className={cn(
+									"aui-thread-viewport-footer pointer-events-auto relative flex flex-col gap-4 pb-1.5",
+									THREAD_COLUMN_WIDTH_CLASS,
+								)}
+							>
+								{/* The Saved toast portals in here; the scroll button gives way to it. */}
+								<div
+									ref={setToastSlot}
+									className="peer pointer-events-none absolute inset-x-0 -top-13 z-20 flex justify-center empty:hidden"
+									data-qa-id="chat-toast-slot"
+								/>
+								<div className="contents peer-[:not(:empty)]:hidden">
+									<ThreadScrollToBottom />
+								</div>
 								<div className="relative flex w-full flex-col">
 									<ComposerDockMask />
 									<ComposerHeader />
@@ -219,6 +287,7 @@ const TranscriptMessages: FC = () => (
 	<ManualDisclosureMemoryProvider>
 		<OlderHistoryStatus />
 		<WindowedMessages Message={ThreadMessage} disabled={useFindScopeOpen()} />
+		<UnansweredTurnError />
 	</ManualDisclosureMemoryProvider>
 );
 
@@ -261,8 +330,12 @@ const ThreadScrollToBottom: FC = () => {
 	return (
 		<TooltipIconButton
 			tooltip="Scroll to bottom"
-			variant="outline"
-			className="aui-thread-scroll-to-bottom dark:border-border dark:bg-background dark:hover:bg-muted absolute -top-12 z-10 self-center rounded-full p-4 disabled:invisible"
+			variant="ghost"
+			className={cn(
+				"aui-thread-scroll-to-bottom absolute -top-12 z-10 self-center p-4 disabled:invisible",
+				menuSurface,
+				"rounded-full hover:bg-popover hover:text-popover-foreground supports-backdrop-filter:hover:bg-popover/90",
+			)}
 			data-qa-id="chat-scroll-to-bottom"
 			disabled={isAtBottom}
 			onClick={() => scrollToBottom({ behavior: scrollToBottomBehavior(viewport) })}
@@ -307,26 +380,33 @@ const ScrollToBottomOnSend: FC = () => {
 };
 
 /** A transcript without a composer (a subagent's), over a readonly thread provider. */
-export const ReadonlyThread: FC = () => (
-	<ThreadPrimitive.Root
-		className={cn(
-			"aui-root aui-thread-root bg-pane @container flex h-full min-h-0 flex-col",
-			CHAT_TYPOGRAPHY_CLASS,
-		)}
-		style={{ ["--thread-max-width" as string]: "48rem" }}
-		data-qa-id="kilo-readonly-thread"
-	>
-		<ThreadPrimitive.Viewport
-			autoScroll
-			turnAnchor="bottom"
-			data-slot="aui_readonly-thread-viewport"
-			className={cn(THREAD_VIEWPORT_CLASS, "[scrollbar-gutter:stable_both-edges]")}
+export const ReadonlyThread: FC = () => {
+	const rootRef = useRef<HTMLDivElement>(null);
+	const viewportRef = useRef<HTMLDivElement>(null);
+	useScrollbarGutterVariable(rootRef, viewportRef);
+	return (
+		<ThreadPrimitive.Root
+			ref={rootRef}
+			className={cn(
+				"aui-root aui-thread-root bg-pane @container flex h-full min-h-0 flex-col",
+				CHAT_TYPOGRAPHY_CLASS,
+			)}
+			style={{ ["--thread-max-width" as string]: "48rem" }}
+			data-qa-id="kilo-readonly-thread"
 		>
-			<div className="mx-auto flex w-full max-w-(--thread-max-width) flex-1 flex-col px-1 pt-4">
-				<div data-slot="aui_message-group" className={MESSAGE_GROUP_CLASS}>
-					<TranscriptMessages />
+			<ThreadPrimitive.Viewport
+				ref={viewportRef}
+				autoScroll
+				turnAnchor="bottom"
+				data-slot="aui_readonly-thread-viewport"
+				className={cn(THREAD_VIEWPORT_CLASS, "[scrollbar-gutter:stable_both-edges]")}
+			>
+				<div className={cn("mx-auto flex flex-1 flex-col pt-4", THREAD_COLUMN_WIDTH_CLASS)}>
+					<div data-slot="aui_message-group" className={MESSAGE_GROUP_CLASS}>
+						<TranscriptMessages />
+					</div>
 				</div>
-			</div>
-		</ThreadPrimitive.Viewport>
-	</ThreadPrimitive.Root>
-);
+			</ThreadPrimitive.Viewport>
+		</ThreadPrimitive.Root>
+	);
+};

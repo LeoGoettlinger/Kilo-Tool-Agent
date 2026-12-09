@@ -52,6 +52,7 @@ export default defineConfig({
 	workers,
 	// Every recorded flake passed on its first retry; e2e/scripts/report-flaky.ts
 	// flags each one in CI so it gets fixed rather than retried forever.
+	// oxlint-disable-next-line landmines/no-flake-masking
 	retries: isCI ? 1 : 0,
 	timeout: Timeouts.TEST_TIMEOUT * 3,
 	expect: {

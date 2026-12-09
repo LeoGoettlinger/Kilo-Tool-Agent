@@ -58,7 +58,7 @@ function rootPlugin(id: string, Component: () => React.ReactNode, priority = 0) 
 	return testPlugin(id, {
 		manifest: { contributes: { extensions: { "kernel/root": [{ id: "frame", priority }] } } },
 		entry: {
-			activate: (sdk) => {
+			register: (sdk) => {
 				sdk.extensions.implement(RootPoint, "frame", Component);
 			},
 		},
@@ -107,7 +107,7 @@ describe("KernelRoot", () => {
 	it("lists the plugins that started when none of them provides the interface", async () => {
 		const quiet = testPlugin("acme.quiet", {
 			manifest: { displayName: "Quiet Helper" },
-			entry: { activate: () => {} },
+			entry: { register: () => {} },
 		});
 
 		await boot([quiet]);
@@ -131,7 +131,7 @@ describe("KernelRoot", () => {
 				},
 			},
 			entry: {
-				activate: (sdk) => {
+				register: (sdk) => {
 					sdk.extensions.implement(KernelService, "daemon", { start: () => {} });
 				},
 			},
@@ -161,7 +161,7 @@ describe("KernelRoot", () => {
 	it("shows plugin problems and offers safe mode when something failed", async () => {
 		const failing = testPlugin("acme.failing", {
 			entry: {
-				activate: () => {
+				register: () => {
 					throw new Error("could not start");
 				},
 			},
@@ -208,7 +208,7 @@ describe("KernelRoot", () => {
 				contributes: { extensions: { "kernel/window-view": [{ id: "board", title: "Board" }] } },
 			},
 			entry: {
-				activate: (sdk) => {
+				register: (sdk) => {
 					sdk.extensions.implement(KernelWindowView, "board", ({ params }) => (
 						<div data-qa-id="board-view" style={{ height: "100%" }}>
 							Board for {params.workspace}

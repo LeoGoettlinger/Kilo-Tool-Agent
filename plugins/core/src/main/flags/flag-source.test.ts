@@ -18,17 +18,22 @@ function provider(flags: Record<string, unknown>) {
 }
 
 describe("LaunchDarklyFlagSource", () => {
-	it("has no values, and asks LaunchDarkly nothing, until started", async () => {
+	it("has no values until the first identify settles, then notifies", async () => {
 		const ld = provider({ beta: true });
 		const source = new LaunchDarklyFlagSource({ provider: ld, logger: silent });
+		const listener = vi.fn();
+		source.subscribe(listener);
+
+		expect(source.values()).toBeNull();
 
 		await source.identify({ primary: null, linked: [] });
 
-		expect(source.values()).toBeNull();
-		expect(ld.identify).not.toHaveBeenCalled();
+		expect(ld.identify).toHaveBeenCalledOnce();
+		expect(listener).toHaveBeenCalledOnce();
+		expect(source.values()).toEqual({ beta: true });
 	});
 
-	it("serves values the SDK reports before it is started, e.g. from its cache", () => {
+	it("serves values the SDK reports before identify, e.g. from its cache", () => {
 		const ld = provider({ beta: true });
 		const source = new LaunchDarklyFlagSource({ provider: ld, logger: silent });
 		const listener = vi.fn();
@@ -46,12 +51,47 @@ describe("LaunchDarklyFlagSource", () => {
 		const listener = vi.fn();
 		source.subscribe(listener);
 
-		await source.start();
+		await source.identify({ primary: null, linked: [] });
 		listener.mockClear();
 		await source.dispose();
 		ld.emit("change");
+		await source.identify({
+			primary: { id: "u1", source: "kilo.core/kilo-account", attributes: {} },
+			linked: [],
+		});
 
 		expect(listener).not.toHaveBeenCalled();
 		expect(ld.dispose).toHaveBeenCalledOnce();
+		expect(ld.identify).toHaveBeenCalledOnce();
+	});
+
+	it("does not mark answered when a superseded identify settles before the latest one", async () => {
+		const resolvers: Array<() => void> = [];
+		const ld = provider({ beta: true });
+		ld.identify.mockImplementation(
+			() =>
+				new Promise<void>((resolve) => {
+					resolvers.push(resolve);
+				}),
+		);
+		const source = new LaunchDarklyFlagSource({ provider: ld, logger: silent });
+		const listener = vi.fn();
+		source.subscribe(listener);
+
+		const first = source.identify({ primary: null, linked: [] });
+		const second = source.identify({
+			primary: { id: "u1", source: "kilo.core/kilo-account", attributes: {} },
+			linked: [],
+		});
+
+		resolvers[0]!();
+		await first;
+		expect(source.values()).toBeNull();
+		expect(listener).not.toHaveBeenCalled();
+
+		resolvers[1]!();
+		await second;
+		expect(source.values()).toEqual({ beta: true });
+		expect(listener).toHaveBeenCalledOnce();
 	});
 });

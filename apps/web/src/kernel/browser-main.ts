@@ -65,7 +65,7 @@ export async function startBrowserMainKernel(options: {
 			},
 		},
 	});
-	kernel.kernelSdk.domainObjects.provide(KernelOs, {
+	kernel.kernelSdk.domainObjects.provide(KernelOs, () => ({
 		initialState: {},
 		methods: {
 			openExternal: ({ url }) => window.open(url, "_blank", "noopener,noreferrer") !== null,
@@ -73,9 +73,9 @@ export async function startBrowserMainKernel(options: {
 			showLogs: unavailable("Application logs"),
 			logFilePath: unavailable("Application logs"),
 		},
-	});
+	}));
 	// Browser mode cannot grant consent to desktop reporting.
-	kernel.kernelSdk.domainObjects.provide(KernelDataCollection, {
+	kernel.kernelSdk.domainObjects.provide(KernelDataCollection, () => ({
 		initialState: {
 			choice: false,
 			allowed: false,
@@ -87,14 +87,14 @@ export async function startBrowserMainKernel(options: {
 				throw new KernelError("UNAVAILABLE", "Privacy settings are available in the desktop app.");
 			},
 		},
-	});
-	kernel.kernelSdk.domainObjects.provide(KernelClipboard, {
+	}));
+	kernel.kernelSdk.domainObjects.provide(KernelClipboard, () => ({
 		initialState: {},
 		methods: {
 			writeText: ({ text }) => navigator.clipboard.writeText(text),
 		},
-	});
-	kernel.kernelSdk.domainObjects.provide(KernelNotifications, {
+	}));
+	kernel.kernelSdk.domainObjects.provide(KernelNotifications, () => ({
 		initialState: {},
 		methods: {
 			show: ({ title, body }) => {
@@ -106,10 +106,10 @@ export async function startBrowserMainKernel(options: {
 			},
 			setBadge: () => {},
 		},
-	});
+	}));
 	const darkQuery = matchMedia("(prefers-color-scheme: dark)");
 	const nativeTheme: DomainObjectProvider<typeof KernelNativeTheme> =
-		kernel.kernelSdk.domainObjects.provide(KernelNativeTheme, {
+		kernel.kernelSdk.domainObjects.provide(KernelNativeTheme, () => ({
 			initialState: { source: "system", shouldUseDarkColors: darkQuery.matches },
 			methods: {
 				setSource: ({ source }): void =>
@@ -119,7 +119,7 @@ export async function startBrowserMainKernel(options: {
 					}),
 				setChrome: () => {},
 			},
-		});
+		}));
 	darkQuery.addEventListener("change", () => {
 		kernel.systemEvents.update({ appearance: darkQuery.matches ? "dark" : "light" });
 		if (nativeTheme.state.source === "system") {

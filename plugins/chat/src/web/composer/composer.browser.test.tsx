@@ -1,9 +1,14 @@
 import { FileTextIcon, GitBranchIcon, SparklesIcon } from "lucide-react";
 import { useState } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import { KernelCommand, type CommandHandler, type PluginEntry } from "@kilo-desktop/kernel";
+import {
+	KernelCommand,
+	KernelKeybindings,
+	type CommandHandler,
+	type PluginEntry,
+} from "@kilo-desktop/kernel";
 import {
 	EMPTY_WORK_SESSION_PANES,
 	WorkSessionsWindow,
@@ -97,6 +102,22 @@ describe("the composer's pickers", () => {
 		await expect
 			.poll(() => host.core.models().state.preferences.byAgent.plan)
 			.toEqual({ aiProviderId: "acme", modelId: "deep-2" });
+	});
+
+	it("adds a new line on Enter and sends on ⌘/Ctrl+Enter once the user picks it", async () => {
+		const host = await renderChat();
+		await host.host.renderer.kernelSdk.domainObjects
+			.get(KernelKeybindings)!
+			.methods.setOverride({ command: "kilo.chat/send-message", chord: "Meta+Enter" });
+
+		await input().click();
+		await userEvent.keyboard("First line{Enter}second line");
+		expect(promptBody(host, "ses_new_1")).toBeUndefined();
+
+		await userEvent.keyboard("{Meta>}{Enter}{/Meta}");
+		await expect
+			.poll(() => JSON.stringify(promptBody(host, "ses_new_1")))
+			.toContain("First line\\nsecond line");
 	});
 
 	it("cycles the agent with Shift+Tab", async () => {
@@ -362,7 +383,7 @@ describe("client slash commands", () => {
 						},
 					},
 					web: {
-						activate(sdk) {
+						register(sdk) {
 							if (implement) sdk.extensions.implement(KernelCommand, "wave", implement);
 						},
 					},
@@ -434,7 +455,7 @@ describe("the composer-mention point", () => {
 				contributor(
 					{ "kilo.chat/composer-mention": [{ id: "notes", trigger: "#", title: "Notes" }] },
 					{
-						activate(sdk) {
+						register(sdk) {
 							sdk.extensions.implement(ComposerMention, "notes", {
 								search,
 								resolve,
@@ -462,6 +483,49 @@ describe("the composer-mention point", () => {
 				{ type: "file", url: "file:///notes/n1.md", mime: "text/markdown", filename: "n1.md" },
 			]);
 		expect(search.mock.calls[0]![1]).toMatchObject({ directory: "/projects/app" });
+	});
+
+	it("takes a mention from another plugin as a chip that resolves on send", async () => {
+		const resolve = vi.fn(async (item: { id: string; label: string }) => ({
+			text: `@${item.id}`,
+		}));
+		const host = await renderChat({
+			plugins: [
+				contributor(
+					{ "kilo.chat/composer-mention": [{ id: "notes", trigger: "#", title: "Notes" }] },
+					{
+						register(sdk) {
+							sdk.extensions.implement(ComposerMention, "notes", {
+								search: async () => [],
+								resolve,
+							});
+						},
+					},
+				),
+			],
+		});
+		const composer = host.host.renderer.kernelSdk.domainObjects.get(Composer)!;
+		await expect.element(input()).toBeVisible();
+
+		await composer.methods.insert({ text: "Look at" });
+		await composer.methods.insertMention({
+			source: "acme.tools/notes",
+			id: "src/a b.ts",
+			label: "a b.ts",
+		});
+		await expect.element(input()).toHaveTextContent("Look at a b.ts");
+		await expect.element(input()).toHaveFocus();
+		await sendButton().click();
+
+		await expect
+			.poll(() => promptBody(host, "ses_new_1")?.parts)
+			.toEqual([
+				expect.objectContaining({
+					type: "text",
+					text: expect.stringContaining("Look at @src/a b.ts"),
+				}),
+			]);
+		expect(resolve).toHaveBeenCalledWith({ id: "src/a b.ts", label: "a b.ts" }, expect.anything());
 	});
 });
 
@@ -496,7 +560,7 @@ describe("the composer-action point", () => {
 						"kernel/command": [{ id: "palette", title: "Palette" }],
 					},
 					{
-						activate(sdk) {
+						register(sdk) {
 							sdk.extensions.implement(ComposerAction, "sparkle", {
 								kind: "action",
 								Button: ({ context, children }) => {
@@ -579,7 +643,7 @@ describe("the composer-action point", () => {
 						],
 					},
 					{
-						activate(sdk) {
+						register(sdk) {
 							sdk.extensions.implement(ComposerAction, "palette", {
 								kind: "popover",
 								Trigger: ({ children }) => children({ label: "Colours", color: "#8b5cf6" }),
@@ -626,7 +690,7 @@ describe("the composer-action point", () => {
 						],
 					},
 					{
-						activate(sdk) {
+						register(sdk) {
 							sdk.extensions.implement(ComposerAction, "worktree", {
 								kind: "action",
 								Button: ({ children }) => children({ label: "Local", run: () => undefined }),
@@ -749,5 +813,64 @@ describe("a kept work session's composer", () => {
 		await userEvent.click(shownInput());
 		await userEvent.keyboard("{ControlOrMeta>}a{/ControlOrMeta}After");
 		await expect.element(shownInput()).toHaveTextContent("After");
+	});
+});
+
+describe("the composer of a chat still opening", () => {
+	/** Opens chat "ses_a" in the pane, its details held until `release` is called. */
+	async function openHeldChat() {
+		const server = new FakeKiloServer();
+		server.addChat({ id: "ses_a", directory: "/projects/app", title: "Chat" });
+		let release!: () => void;
+		server.chatReadGate = new Promise((resolve) => {
+			release = resolve;
+		});
+		await renderChat({
+			server,
+			pane: agentPane({ object: chatPaneObject("ses_a") }),
+			chats: [chatSummary("ses_a")],
+		});
+		await expect.poll(() => server.requestsTo("GET", "/session/ses_a").length).toBeGreaterThan(0);
+		return release;
+	}
+
+	it("takes no typing until the chat's thread is ready, then takes it", async () => {
+		const release = await openHeldChat();
+
+		await expect.element(input()).toHaveAttribute("contenteditable", "false");
+
+		release();
+		await expect.element(input()).toHaveAttribute("contenteditable", "true");
+		await userEvent.type(input(), "Hello");
+		await expect.element(input()).toHaveTextContent("Hello");
+	});
+
+	it("says the chat is loading while it's slow to open", async () => {
+		const release = await openHeldChat();
+
+		await expect.element(page.getByText("Loading chat…")).toBeVisible();
+
+		release();
+		await expect.element(page.getByText("Loading chat…")).not.toBeInTheDocument();
+	});
+
+	it("doesn't flash the loading text for a chat that opens at once", async () => {
+		let flashed = false;
+		const watcher = new MutationObserver(() => {
+			if (document.body.textContent?.includes("Loading chat…")) flashed = true;
+		});
+		watcher.observe(document.body, { childList: true, subtree: true, characterData: true });
+		onTestFinished(() => watcher.disconnect());
+		const server = new FakeKiloServer();
+		server.addChat({ id: "ses_a", directory: "/projects/app", title: "Chat" });
+		await renderChat({
+			server,
+			pane: agentPane({ object: chatPaneObject("ses_a") }),
+			chats: [chatSummary("ses_a")],
+		});
+
+		await expect.element(input()).toHaveAttribute("contenteditable", "true");
+		watcher.disconnect();
+		expect(flashed).toBe(false);
 	});
 });

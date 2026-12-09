@@ -78,7 +78,7 @@ export async function bootNotebookMain(options: BootOptions = {}) {
 	const storage = createMemoryStorage("/memory/kilo.notebook");
 	const embedded: EmbeddedHostRegistration[] = [];
 	const stub = (registration: PluginRegistration, withEntry: boolean): PluginRegistration =>
-		withEntry ? { ...registration, entry: definePlugin({ activate() {} }) } : registration;
+		withEntry ? { ...registration, entry: definePlugin({ register() {} }) } : registration;
 	const points = (withEntry: boolean): PluginRegistration[] => [
 		...(options.withoutCore
 			? []
@@ -108,7 +108,7 @@ export async function bootNotebookMain(options: BootOptions = {}) {
 		],
 		renderer: [
 			...points(false),
-			{ manifest, definitions: NOTEBOOK_DEFINITIONS, entry: definePlugin({ activate() {} }) },
+			{ manifest, definitions: NOTEBOOK_DEFINITIONS, entry: definePlugin({ register() {} }) },
 		],
 		host: createTestHost(options.flags ? { flagOverrides: options.flags } : {}),
 		mainHostServices: (pluginId) =>
@@ -131,7 +131,7 @@ export async function bootNotebookMain(options: BootOptions = {}) {
 		...(options.logger ? { logger: options.logger } : {}),
 	});
 	kernels.push(main);
-	main.kernelSdk.domainObjects.provide(KernelDataCollection, {
+	main.kernelSdk.domainObjects.provide(KernelDataCollection, () => ({
 		initialState: {
 			choice: true,
 			allowed: options.allowed ?? false,
@@ -139,7 +139,7 @@ export async function bootNotebookMain(options: BootOptions = {}) {
 			environment: "development",
 		},
 		methods: { setChoice: () => undefined },
-	});
+	}));
 	await main.flush();
 	const notebooks = main.kernelSdk.domainObjects.get(Notebooks)!;
 	const panes = () => main.kernelSdk.domainObjects.get(Panes)!;

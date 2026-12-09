@@ -7,7 +7,7 @@ import { pipeline } from "node:stream/promises";
 
 import type { KernelLogger } from "@kilo-desktop/kernel";
 
-import type { LocalModel, ModelDownload } from "../../contracts";
+import type { LocalModel, ModelCatalogFile, ModelDownload } from "../../contracts";
 import type { CatalogDownloadArtifact, ModelDownloadIdentity } from "./catalog-download";
 
 export interface ModelDownloadManagerOptions {
@@ -17,6 +17,7 @@ export interface ModelDownloadManagerOptions {
 	readonly resolveDownloadUrl: (
 		artifact: CatalogDownloadArtifact,
 		signal: AbortSignal,
+		file?: ModelCatalogFile,
 	) => Promise<string>;
 	readonly addModel: (input: {
 		path: string;
@@ -33,7 +34,9 @@ interface DownloadRecord {
 	state: ModelDownload;
 	readonly controller: AbortController;
 	artifact: CatalogDownloadArtifact;
+	/** A partial file, or a multi-file download's whole folder, removed if the job fails. */
 	cleanupPath: string | undefined;
+	cleanupRecursive: boolean;
 	committing: boolean;
 	task: Promise<void> | undefined;
 }
@@ -49,7 +52,12 @@ class DownloadFailure extends Error {
 }
 
 function keyFor(identity: ModelDownloadIdentity): string {
-	return `${identity.modelId}\u0000${identity.quantizationId}`;
+	return `${identity.source ?? ""}\u0000${identity.modelId}\u0000${identity.quantizationId}`;
+}
+
+/** The file name identity of an artifact, kept from before catalogs were keyed by source. */
+function legacyKeyFor(artifact: CatalogDownloadArtifact): string {
+	return `${artifact.modelId}\u0000${artifact.quantizationId}`;
 }
 
 function truncateUtf8(value: string, maxBytes: number): string {
@@ -74,11 +82,67 @@ function safeFileComponent(value: string, fallback: string, maxBytes: number): s
 	return truncateUtf8(safe, maxBytes) || fallback;
 }
 
-function destinationFor(modelsDir: string, artifact: CatalogDownloadArtifact): string {
+interface PlannedFile {
+	readonly role: "main" | ModelCatalogFile["role"];
+	readonly file: ModelCatalogFile | undefined;
+	readonly destination: string;
+	readonly sizeBytes: number;
+	readonly sha256: string;
+}
+
+interface DownloadPlan {
+	/** The folder holding every file of a multi-file artifact; single files sit in the models folder. */
+	readonly folder: string | undefined;
+	readonly main: PlannedFile;
+	readonly files: readonly PlannedFile[];
+}
+
+/**
+ * Where an artifact's files go. A single file keeps origin's flat
+ * `<model>_<quantization>_<id>.gguf` name; an artifact with extra files gets
+ * its own folder in which every file keeps its catalog name, so llama.cpp
+ * finds a split model's remaining shards next to the first.
+ */
+function planFor(modelsDir: string, artifact: CatalogDownloadArtifact): DownloadPlan {
 	const model = safeFileComponent(artifact.modelName, "model", 96);
 	const quantization = safeFileComponent(artifact.quantization, "quantized", 64);
-	const identity = createHash("sha256").update(keyFor(artifact)).digest("hex").slice(0, 16);
-	return path.join(modelsDir, `${model}_${quantization}_${identity}.gguf`);
+	const identity = createHash("sha256").update(legacyKeyFor(artifact)).digest("hex").slice(0, 16);
+	const stem = `${model}_${quantization}_${identity}`;
+	const mainFile = { sizeBytes: artifact.sizeBytes, sha256: artifact.sha256 };
+	const extraFiles = artifact.files ?? [];
+	if (extraFiles.length === 0) {
+		return {
+			folder: undefined,
+			main: {
+				role: "main",
+				file: undefined,
+				destination: path.join(modelsDir, `${stem}.gguf`),
+				...mainFile,
+			},
+			files: [],
+		};
+	}
+	const folder = path.join(modelsDir, stem);
+	return {
+		folder,
+		main: {
+			role: "main",
+			file: undefined,
+			destination: path.join(folder, artifact.fileName ?? "model.gguf"),
+			...mainFile,
+		},
+		files: extraFiles.map((file) => ({
+			role: file.role,
+			file,
+			destination: path.join(folder, file.name),
+			sizeBytes: file.sizeBytes,
+			sha256: file.sha256,
+		})),
+	};
+}
+
+function totalBytes(artifact: CatalogDownloadArtifact): number {
+	return (artifact.files ?? []).reduce((total, file) => total + file.sizeBytes, artifact.sizeBytes);
 }
 
 async function sha256File(filePath: string, signal: AbortSignal): Promise<string> {
@@ -102,15 +166,15 @@ async function hasGgufHeader(filePath: string): Promise<boolean> {
 	}
 }
 
-async function isCurrentArtifact(
+async function isCurrentFile(
 	filePath: string,
-	artifact: CatalogDownloadArtifact,
+	expected: { readonly sizeBytes: number; readonly sha256: string },
 	signal: AbortSignal,
 ): Promise<boolean> {
 	try {
 		const details = await stat(filePath);
-		if (!details.isFile() || details.size !== artifact.sizeBytes) return false;
-		if ((await sha256File(filePath, signal)) !== artifact.sha256) return false;
+		if (!details.isFile() || details.size !== expected.sizeBytes) return false;
+		if ((await sha256File(filePath, signal)) !== expected.sha256) return false;
 		return hasGgufHeader(filePath);
 	} catch (error) {
 		if (signal.aborted) throw error;
@@ -179,12 +243,20 @@ export class ModelDownloadManager {
 
 	async initialize(): Promise<void> {
 		await mkdir(this.#options.modelsDir, { recursive: true });
-		const entries = await readdir(this.#options.modelsDir, { withFileTypes: true });
-		await Promise.all(
-			entries
-				.filter((entry) => entry.isFile() && entry.name.endsWith(".gguf.part"))
-				.map((entry) => rm(path.join(this.#options.modelsDir, entry.name), { force: true })),
-		);
+		const removePartials = async (folder: string, depth: number): Promise<void> => {
+			const entries = await readdir(folder, { withFileTypes: true });
+			await Promise.all(
+				entries.map(async (entry) => {
+					const entryPath = path.join(folder, entry.name);
+					if (entry.isFile() && entry.name.endsWith(".gguf.part")) {
+						await rm(entryPath, { force: true });
+					} else if (entry.isDirectory() && depth > 0) {
+						await removePartials(entryPath, depth - 1);
+					}
+				}),
+			);
+		};
+		await removePartials(this.#options.modelsDir, 1);
 	}
 
 	list(): ModelDownload[] {
@@ -214,16 +286,18 @@ export class ModelDownloadManager {
 
 		const record: DownloadRecord = {
 			state: {
+				...(identity.source === undefined ? {} : { source: identity.source }),
 				modelId: artifact.modelId,
 				quantizationId: artifact.quantizationId,
 				status: "downloading",
 				transferredBytes: 0,
-				totalBytes: artifact.sizeBytes,
+				totalBytes: totalBytes(artifact),
 				percentage: 0,
 			},
 			controller: new AbortController(),
 			artifact,
 			cleanupPath: undefined,
+			cleanupRecursive: false,
 			committing: false,
 			task: undefined,
 		};
@@ -281,21 +355,62 @@ export class ModelDownloadManager {
 		const { artifact } = record;
 		const { signal } = record.controller;
 		await mkdir(this.#options.modelsDir, { recursive: true });
-		const destination = destinationFor(this.#options.modelsDir, artifact);
-		const partialPath = `${destination}.part`;
-		record.cleanupPath = partialPath;
+		const plan = planFor(this.#options.modelsDir, artifact);
+		const planned = [plan.main, ...plan.files];
 
-		if (await isCurrentArtifact(destination, artifact, signal)) {
-			signal.throwIfAborted();
+		const current = await Promise.all(
+			planned.map((file) => isCurrentFile(file.destination, file, signal)),
+		);
+		signal.throwIfAborted();
+		if (current.every(Boolean)) {
 			record.committing = true;
-			await this.#register(record, destination);
+			await this.#register(record, plan);
 			this.#complete(record);
 			return;
 		}
 
-		await Promise.all([rm(destination, { force: true }), rm(partialPath, { force: true })]);
+		if (plan.folder) {
+			await mkdir(plan.folder, { recursive: true });
+			// A folder this job created is removed whole if it fails; a folder of
+			// verified files left by an earlier run keeps them for the next try.
+			record.cleanupPath = current.some(Boolean) ? undefined : plan.folder;
+			record.cleanupRecursive = record.cleanupPath !== undefined;
+		}
+		let completedBytes = 0;
+		for (const [index, file] of planned.entries()) {
+			if (current[index]) {
+				completedBytes += file.sizeBytes;
+				this.#progress(record, completedBytes);
+				continue;
+			}
+			const before = completedBytes;
+			await this.#downloadFile(record, file, (transferred) =>
+				this.#progress(record, before + transferred),
+			);
+			completedBytes += file.sizeBytes;
+		}
 		signal.throwIfAborted();
-		const downloadUrl = await this.#options.resolveDownloadUrl(artifact, signal);
+		record.committing = true;
+		if (!plan.folder) record.cleanupPath = plan.main.destination;
+		await this.#register(record, plan);
+		record.cleanupPath = undefined;
+		record.cleanupRecursive = false;
+		this.#complete(record);
+	}
+
+	/** Streams one file to `<destination>.part`, verifies it, then moves it into place. */
+	async #downloadFile(
+		record: DownloadRecord,
+		file: PlannedFile,
+		onProgress: (transferredBytes: number) => void,
+	): Promise<void> {
+		const { artifact } = record;
+		const { signal } = record.controller;
+		const partialPath = `${file.destination}.part`;
+		if (!record.cleanupRecursive) record.cleanupPath = partialPath;
+		await Promise.all([rm(file.destination, { force: true }), rm(partialPath, { force: true })]);
+		signal.throwIfAborted();
+		const downloadUrl = await this.#options.resolveDownloadUrl(artifact, signal, file.file);
 		signal.throwIfAborted();
 		let response: Response;
 		try {
@@ -311,40 +426,41 @@ export class ModelDownloadManager {
 		let transferredBytes = 0;
 		const hash = createHash("sha256");
 		const source = Readable.from(
-			trackDownload(response.body, signal, artifact.sizeBytes, hash, (chunkBytes) => {
+			trackDownload(response.body, signal, file.sizeBytes, hash, (chunkBytes) => {
 				transferredBytes += chunkBytes;
-				this.#progress(record, transferredBytes);
+				onProgress(transferredBytes);
 			}),
 		);
 		await pipeline(source, createWriteStream(partialPath), { signal });
 
-		if (transferredBytes !== artifact.sizeBytes || hash.digest("hex") !== artifact.sha256) {
+		if (transferredBytes !== file.sizeBytes || hash.digest("hex") !== file.sha256) {
 			throw new DownloadFailure("The downloaded model failed its integrity check.");
 		}
 		if (!(await hasGgufHeader(partialPath))) {
 			throw new DownloadFailure("The downloaded file is not a valid GGUF model.");
 		}
 		signal.throwIfAborted();
-		record.committing = true;
-		await rename(partialPath, destination);
-		record.cleanupPath = destination;
-		await this.#register(record, destination);
-		record.cleanupPath = undefined;
-		this.#complete(record);
+		await rename(partialPath, file.destination);
+		if (!record.cleanupRecursive) record.cleanupPath = undefined;
 	}
 
-	async #register(record: DownloadRecord, destination: string): Promise<void> {
+	async #register(record: DownloadRecord, plan: DownloadPlan): Promise<void> {
 		const { artifact } = record;
+		const files = plan.files
+			.filter((file) => file.role !== "shard")
+			.map((file) => ({ role: file.role as ModelCatalogFile["role"], path: file.destination }));
 		await this.#options.addModel({
-			path: destination,
+			path: plan.main.destination,
 			name: `${artifact.modelName} (${artifact.quantization})`,
 			catalog: {
 				modelId: artifact.modelId,
 				quantizationId: artifact.quantizationId,
 				publisher: artifact.publisher,
+				...(artifact.source === undefined ? {} : { source: artifact.source }),
+				...(files.length > 0 ? { files } : {}),
 			},
 			managedFile: true,
-			sizeBytes: artifact.sizeBytes,
+			sizeBytes: totalBytes(artifact),
 		});
 	}
 
@@ -369,7 +485,7 @@ export class ModelDownloadManager {
 	async #removePartial(record: DownloadRecord): Promise<void> {
 		if (!record.cleanupPath) return;
 		try {
-			await rm(record.cleanupPath, { force: true });
+			await rm(record.cleanupPath, { force: true, recursive: record.cleanupRecursive });
 		} catch (error) {
 			this.#options.logger.warn(
 				`Could not clean up model download for ${record.artifact.modelId}.`,
@@ -377,6 +493,7 @@ export class ModelDownloadManager {
 			);
 		}
 		record.cleanupPath = undefined;
+		record.cleanupRecursive = false;
 	}
 
 	#emit(record: DownloadRecord): void {

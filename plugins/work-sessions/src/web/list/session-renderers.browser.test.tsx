@@ -46,7 +46,7 @@ const boardPlugin = {
 		},
 	}),
 	web: definePlugin({
-		activate(sdk: PluginSdk) {
+		register(sdk: PluginSdk) {
 			sdk.extensions.implement(WorkSessionsView, "board", { component: Board });
 			sdk.extensions.implement(
 				WorkSessionDecoration,

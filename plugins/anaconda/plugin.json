@@ -37,7 +37,8 @@
 			"kilo.local-inference/model-catalog": [
 				{
 					"id": "anaconda-models",
-					"title": "Anaconda"
+					"title": "Anaconda",
+					"icon": "anaconda"
 				}
 			],
 			"kilo.shell/account-panel": [

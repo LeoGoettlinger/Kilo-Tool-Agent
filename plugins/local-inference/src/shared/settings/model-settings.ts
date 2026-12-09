@@ -2,6 +2,7 @@ import { z } from "zod";
 
 const FLAG_LINE = /^([A-Za-z][A-Za-z0-9_-]*)\s*=\s*(.+)$/;
 const FLAG_KEY = /^[a-z][a-z0-9-]*$/;
+const SINGLE_LINE_VALUE = /^[^\r\n]+$/;
 
 /** llama.cpp request fallbacks used when callers omit sampling parameters. */
 export const LLAMA_CPP_SAMPLING_DEFAULTS = {
@@ -19,12 +20,20 @@ const APP_MANAGED_FLAG_MESSAGES: Record<string, string> = {
 };
 
 const APP_MANAGED_FLAGS = new Set([
+	"alias",
 	"api-key",
+	"api-key-file",
 	"hf",
+	"hf-file",
+	"hf-file-draft",
 	"hf-repo",
+	"hf-repo-draft",
+	"hf-token",
 	"host",
 	"m",
+	"mmproj-url",
 	"model",
+	"model-url",
 	"models-dir",
 	"models-max",
 	"models-preset",
@@ -35,20 +44,33 @@ function reservedFlagMessage(key: string): string {
 	return APP_MANAGED_FLAG_MESSAGES[key] ?? `Cannot override reserved llama.cpp flag "${key}".`;
 }
 
-export const localModelSettingsSchema = z
-	.object({
-		temperature: z.number().min(0).max(2).optional(),
-		topP: z.number().min(0).max(1).optional(),
-		topK: z.number().int().min(0).max(100).optional(),
-		minP: z.number().min(0).max(1).optional(),
-		repeatPenalty: z.number().min(0).max(2).optional(),
-		presencePenalty: z.number().min(0).max(2).optional(),
-		contextLength: z.number().int().min(256).max(1_048_576).optional(),
+export const modelSamplingSettingsSchema = z.object({
+	temperature: z.number().min(0).max(2).optional(),
+	topP: z.number().min(0).max(1).optional(),
+	topK: z.number().int().min(0).max(100).optional(),
+	minP: z.number().min(0).max(1).optional(),
+	repeatPenalty: z.number().min(0).max(2).optional(),
+	presencePenalty: z.number().min(0).max(2).optional(),
+});
+
+export const modelContextLengthSchema = z.number().int().min(256).max(1_048_576);
+
+export const llamaFlagsSchema = z.record(
+	z.string().regex(FLAG_KEY),
+	z
+		.string()
+		.trim()
+		.min(1)
+		.max(4_096)
+		.regex(SINGLE_LINE_VALUE, "llama.cpp flag values must be a single line."),
+);
+
+export const localModelSettingsSchema = modelSamplingSettingsSchema
+	.extend({
+		contextLength: modelContextLengthSchema.optional(),
 		maxResponseTokens: z.number().int().min(1).max(1_048_576).optional(),
 		includeKiloContext: z.boolean().optional(),
-		llamaFlags: z
-			.record(z.string().regex(/^[a-z][a-z0-9-]*$/), z.string().trim().min(1).max(4_096))
-			.optional(),
+		llamaFlags: llamaFlagsSchema.optional(),
 	})
 	.superRefine((settings, context) => {
 		for (const key of Object.keys(settings.llamaFlags ?? {})) {
@@ -84,6 +106,20 @@ const MODEL_SETTING_FLAG_ALIASES: Record<LlamaOverridableModelSetting, readonly 
 	maxResponseTokens: ["n", "n-predict", "predict"],
 };
 
+export function llamaFlagAliases(setting: LlamaOverridableModelSetting): readonly string[] {
+	return MODEL_SETTING_FLAG_ALIASES[setting];
+}
+
+/** A flag the app sets itself (model path, port, …), never taken from settings or recipes. */
+export function isAppManagedLlamaFlag(key: string): boolean {
+	return APP_MANAGED_FLAGS.has(key);
+}
+
+/** True when `value` is a single non-empty line safe to render into a llama.cpp INI preset. */
+export function isSingleLineLlamaFlagValue(value: string): boolean {
+	return SINGLE_LINE_VALUE.test(value);
+}
+
 export function hasLlamaFlagOverride(
 	settings: LocalModelSettings | undefined,
 	setting: LlamaOverridableModelSetting,
@@ -110,6 +146,9 @@ export function parseLlamaFlagRow(
 	const value = rawValue.trim();
 	if (!key || !value) {
 		return { ok: false, error: "Flag name and value are both required." };
+	}
+	if (!SINGLE_LINE_VALUE.test(value)) {
+		return { ok: false, error: "llama.cpp flag values must be a single line." };
 	}
 	if (!FLAG_KEY.test(key)) {
 		return { ok: false, error: 'Each llama.cpp flag name must be like "n-gpu-layers".' };

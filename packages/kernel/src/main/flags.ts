@@ -26,20 +26,25 @@ interface Declaration {
  * by it. A flag's value is, in order: the host's override, the flag source's
  * value, its declared default. Values the source reports for undeclared
  * flags are ignored. The `flag-source` winner is followed like any exclusive
- * contribution: the kernel subscribes while it is bound and calls `identify`
- * with `kernel/identity` on binding and whenever the identity changes.
+ * contribution: the kernel subscribes while it is bound, calls `identify`
+ * with `kernel/identity` once initial plugin activation finishes (`start`),
+ * then again whenever the identity or winning source changes, and disposes
+ * unbound sources as well as any remaining bound sources at quit (`dispose`).
  * Without a source, flags are `ready` at once with their defaults; with one,
  * `ready` waits for its first values.
  */
 export function provideFlags(
 	core: Kernel,
 	overrides: Readonly<Record<string, FlagValue>> = {},
-): void {
+): { start(): void; dispose(): Promise<void> } {
 	const sdk = core.kernelSdk;
 	const declarations = collectDeclarations(core);
 
 	let source: FlagSource | undefined;
 	let stopSource: (() => void) | undefined;
+	const boundSources = new Set<FlagSource>();
+	let started = false;
+	let disposed = false;
 
 	const snapshot = () => {
 		const values = source ? safely(() => source!.values(), null) : {};
@@ -71,11 +76,29 @@ export function provideFlags(
 		}
 	};
 
+	let identify = () => {};
 	const provider: DomainObjectProvider<typeof KernelFlags> = sdk.domainObjects.provide(
 		KernelFlags,
-		{
-			initialState: snapshot(),
-			methods: {},
+		(ctx) => {
+			identify = () => {
+				if (!started || !source) return;
+				const identity = ctx.domainObjects.get(KernelIdentity)?.getState();
+				if (!identity) return;
+				const failed = (error: unknown) =>
+					ctx.logger.error("The flag source failed to identify", error);
+				try {
+					void Promise.resolve(source.identify(identity)).catch(failed);
+				} catch (error) {
+					failed(error);
+				}
+			};
+			return {
+				initialState: snapshot(),
+				methods: {},
+				start() {
+					ctx.domainObjects.get(KernelIdentity)?.on("changed", identify);
+				},
+			};
 		},
 	);
 
@@ -94,19 +117,26 @@ export function provideFlags(
 		sdk.context.set(`flag:${id}`, flag.value === true);
 	}
 
-	const identify = () => {
-		const identity = sdk.domainObjects.get(KernelIdentity)?.getState();
-		if (!source || !identity) return;
-		const failed = (error: unknown) =>
-			sdk.logger.error("The flag source failed to identify", error);
+	const disposeSource = async (target: FlagSource | undefined): Promise<void> => {
 		try {
-			void Promise.resolve(source.identify(identity)).catch(failed);
+			await target?.dispose?.();
 		} catch (error) {
-			failed(error);
+			sdk.logger.error("The flag source failed to dispose", error);
 		}
 	};
 
 	const follow = () => {
+		if (disposed) return;
+		const currentBound = new Set<FlagSource>();
+		for (const contribution of core.extensions.all(KernelFlagSource)) {
+			if (contribution.implementation) currentBound.add(contribution.implementation);
+		}
+		for (const candidate of currentBound) boundSources.add(candidate);
+		for (const candidate of [...boundSources]) {
+			if (currentBound.has(candidate)) continue;
+			boundSources.delete(candidate);
+			void disposeSource(candidate);
+		}
 		const winner = core.extensions.exclusive(KernelFlagSource).winner?.implementation;
 		if (winner === source) return;
 		stopSource?.();
@@ -122,7 +152,24 @@ export function provideFlags(
 	core.extensions.subscribe((extensionPointId) => {
 		if (extensionPointId === KernelFlagSource.id) follow();
 	});
-	sdk.domainObjects.get(KernelIdentity)?.on("changed", identify);
+
+	return {
+		start() {
+			if (started || disposed) return;
+			started = true;
+			identify();
+		},
+		async dispose() {
+			if (disposed) return;
+			disposed = true;
+			const remaining = [...boundSources];
+			boundSources.clear();
+			stopSource?.();
+			stopSource = undefined;
+			source = undefined;
+			await Promise.all(remaining.map(disposeSource));
+		},
+	};
 }
 
 /** Flag declarations from every manifest, by flag id; the first plugin to declare an id keeps it. */

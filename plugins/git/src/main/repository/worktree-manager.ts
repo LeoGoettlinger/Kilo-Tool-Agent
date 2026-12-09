@@ -10,7 +10,6 @@ import {
 	writeFile,
 } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
-import process from "node:process";
 
 import pLimit from "p-limit";
 import type { LimitFunction } from "p-limit";
@@ -30,6 +29,7 @@ import { availableBranchName, generateBranchName, semanticBranchName } from "./b
 import { hostPathIdentity, type PathIdentity } from "./path-identity";
 import type { BranchNameRandom } from "./branch-naming";
 import type { GitClientSlice } from "../shared/git-client";
+import { nonInteractiveFetchEnv, resolvePrimaryRemote } from "../shared/remote-fetch";
 import { GIT_NOT_FOUND_MESSAGE, unsupportedGitVersionToKernelError } from "../shared/git-errors";
 
 const MANAGED_BRANCH_PREFIX = "kilo/";
@@ -118,30 +118,6 @@ function isHookError(error: unknown): boolean {
 /** "already exists" failures (branch or path collision) are retryable once. */
 function isAlreadyExistsError(error: unknown): boolean {
 	return error instanceof Error && /already exists/i.test(error.message);
-}
-
-/**
- * Strict safe-name check for remotes interpolated into fetch refspecs
- * (kilocode's injection guard for `git remote` output): git remote names
- * never contain `/`, spaces, or a leading dash.
- */
-function isSafeRemoteName(name: string): boolean {
-	return /^[A-Za-z0-9][A-Za-z0-9.-]*$/.test(name);
-}
-
-/**
- * Non-interactive env overlay for fetches (kilocode's `nonInteractiveEnv`):
- * an offline or auth-challenged remote must fail fast into the warning
- * path instead of blocking session creation on a credential prompt. The
- * user's own `GIT_SSH_COMMAND` always wins over our BatchMode default.
- */
-function nonInteractiveFetchEnv(): Record<string, string> {
-	return {
-		GIT_TERMINAL_PROMPT: "0",
-		...(process.env.GIT_SSH_COMMAND === undefined
-			? { GIT_SSH_COMMAND: "ssh -o BatchMode=yes" }
-			: {}),
-	};
 }
 
 /** How long a successful base fetch stays fresh (kilocode's fetch TTL). */
@@ -564,12 +540,7 @@ export class WorktreeManager {
 	 * `undefined` — the fetch is best-effort, never a blocker.
 	 */
 	async #repoRemote(workingDirectory: string): Promise<string | undefined> {
-		const remotes = await this.#client.remotes({ cwd: workingDirectory }).then(
-			(names) => names.filter((name) => isSafeRemoteName(name)),
-			() => [] as string[],
-		);
-		if (remotes.length === 0) return undefined;
-		return remotes.includes("origin") ? "origin" : remotes[0];
+		return resolvePrimaryRemote(this.#client, workingDirectory);
 	}
 
 	/**

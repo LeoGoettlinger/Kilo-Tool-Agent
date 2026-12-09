@@ -38,6 +38,8 @@ export const serverConnectionSchema = z.object({
 	version: z.string(),
 	/** The server's working directory for requests not tied to a workspace. */
 	globalDirectory: z.string(),
+	/** The Kilo Gateway origin the server was pointed at (`KILO_API_URL`, else Kilo's own). */
+	gatewayOrigin: z.string(),
 });
 export type ServerConnection = z.output<typeof serverConnectionSchema>;
 

@@ -98,7 +98,7 @@ export const MUTATING_CONDA_TOOL_IDS = [
 	"conda.channels.remove",
 ] as const;
 
-/** Its `kilo.core/chat-config` contribution: hides the conda tools while conda isn't ready, asks before conda-family `bash` commands. */
+/** Its `kilo.core/chat-config` contribution: hides the conda tools while conda isn't ready, asks before conda-family `bash` commands, and tells the agent not to repeat what the policy card shows. */
 export const CONDA_CHAT_CONFIG = "conda";
 
 /** Its `kilo.local-inference/llama-runtime` contribution: llama.cpp from a `conda-runtime` environment. */
@@ -111,12 +111,34 @@ export const PERMISSION_RENDERERS = {
 	localFileAnswers: "local-file-answers",
 } as const;
 
+/** Its `kilo.chat/tool-renderer` contributions. */
+export const TOOL_RENDERERS = {
+	/** Package-policy and Anaconda sign-in failures as a card in the transcript. */
+	condaPolicy: "conda-policy",
+} as const;
+
+/** The conda tools whose failures may be a package-policy block or an Anaconda sign-in refusal. */
+export const POLICY_CARD_TOOL_IDS = [
+	"conda.envs.create",
+	"conda.envs.clone",
+	"conda.packages.install",
+	"conda.packages.update",
+	"conda.packages.remove",
+	"conda.repodata.find",
+] as const;
+
 /** The telemetry events kilo.environments declares (`kernel/telemetry-event` ids). */
 export const ENVIRONMENTS_TELEMETRY_EVENTS = {
 	environmentCreated: "environment-created",
 	environmentRemoved: "environment-removed",
 	packageInstallLinkReceived: "package-install-link-received",
 	packageInstallLinkRejected: "package-install-link-rejected",
+	/**
+	 * A package-policy block or an Anaconda sign-in refusal was shown: `surface`
+	 * (`ui` | `agent_tool` | `notebook`), `errorCode`, `blockedCount`,
+	 * `policyNote` and up to 5 `policyIds` (UUIDs). Never names.
+	 */
+	environmentPolicyBlocked: "environment-policy-blocked",
 } as const;
 
 /**

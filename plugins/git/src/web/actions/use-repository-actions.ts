@@ -39,13 +39,29 @@ export type RepositoryActions = Omit<RepositoryActionModel, "menu"> & {
 	stats: { additions: number; deletions: number } | undefined;
 	busy: boolean;
 	progressLabel: string | null;
-	pushError: string | null;
-	dismissPushError: () => void;
+	operationError: OperationError | null;
+	dismissOperationError: () => void;
 	refreshMenu: () => void;
 	push: () => void;
 	runQuickAction: () => void;
 	menu: readonly (RepositoryMenuAction & { run: () => void })[];
 };
+
+/**
+ * Git operations whose failures open the details dialog instead of a toast:
+ * their output (hooks, remote messages) is often long and actionable.
+ */
+const DETAILED_FAILURES = ["commit", "push"] as const;
+export type DetailedFailure = (typeof DETAILED_FAILURES)[number];
+/** `open` is false once dismissed; the details stay so the dialog can animate out. */
+export type OperationError = {
+	readonly operation: DetailedFailure;
+	readonly details: string;
+	readonly open: boolean;
+};
+
+const isDetailedFailure = (label: string): label is DetailedFailure =>
+	(DETAILED_FAILURES as readonly string[]).includes(label);
 
 /** Marks the step now running: its progress label and the failure copy if it throws. */
 type Step = (progressLabel: string, failureLabel: string) => void;
@@ -118,7 +134,7 @@ export function useRepositoryActions(
 	const telemetry = useDomainObject(KernelTelemetry);
 	const writer = useWriter();
 	const queries = useQueryClient();
-	const [pushError, setPushError] = useState<string | null>(null);
+	const [operationError, setOperationError] = useState<OperationError | null>(null);
 
 	const statusRead = useQuery(statusQuery(repository, directory));
 	const typeRead = useQuery(repositoryTypeQuery(repository, directory));
@@ -161,6 +177,9 @@ export function useRepositoryActions(
 		void pullRequests?.methods.refresh({ directory }).catch(() => undefined);
 	}, [awaiting, directory, pullRequests]);
 
+	const dismissOperationError = () =>
+		setOperationError((current) => (current ? { ...current, open: false } : null));
+
 	const invalidate = () =>
 		invalidateRepositoryQueries(queries, ["status", "branches", "originUrl", "workingTreeStats"]);
 
@@ -184,14 +203,14 @@ export function useRepositoryActions(
 	}, [directory, repository]);
 
 	/**
-	 * Runs a multi-step action. Push failures open a details dialog; other
-	 * failures toast the step that failed. The local refresh afterwards runs
-	 * regardless of outcome (earlier steps may have succeeded) and can never
-	 * turn a success into a failure toast.
+	 * Runs a multi-step action. Commit and push failures (including hook
+	 * output) open a details dialog; other failures toast the step that
+	 * failed. The local refresh afterwards runs regardless of outcome (earlier
+	 * steps may have succeeded) and can never turn a success into a failure toast.
 	 */
 	async function run(action: GitActionKind, operation: (step: Step) => Promise<void>) {
 		if (!progressStore.start(directory, action)) return;
-		setPushError(null);
+		dismissOperationError();
 		let failureLabel = action === "pr" ? "create pull request" : action;
 		const step: Step = (label, failure) => {
 			progressStore.setLabel(directory, label);
@@ -200,7 +219,8 @@ export function useRepositoryActions(
 		await operation(step)
 			.catch((error: unknown) => {
 				if (error instanceof ActionAbandoned) return;
-				if (failureLabel === "push") setPushError(errorText(error));
+				if (isDetailedFailure(failureLabel))
+					setOperationError({ operation: failureLabel, details: errorText(error), open: true });
 				else toast.error(`Unable to ${failureLabel}`, { description: errorText(error) });
 			})
 			.finally(() => progressStore.finish(directory));
@@ -336,8 +356,8 @@ export function useRepositoryActions(
 		stats: statsRead.data,
 		busy: progress !== undefined,
 		progressLabel: progress?.label ?? null,
-		pushError,
-		dismissPushError: () => setPushError(null),
+		operationError,
+		dismissOperationError,
 		refreshMenu: refreshRemote,
 		push,
 		runQuickAction,

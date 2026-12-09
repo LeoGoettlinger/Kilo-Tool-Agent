@@ -92,7 +92,7 @@ export function catalogStandIn(options: CatalogStandInOptions = {}) {
 			},
 		},
 		entry: definePlugin({
-			activate(sdk) {
+			register(sdk) {
 				sdk.extensions.implement(ModelCatalogPoint, "catalog", implementation);
 			},
 		}),

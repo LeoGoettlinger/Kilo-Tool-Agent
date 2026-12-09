@@ -8,6 +8,7 @@ import { AiProviderPoint, Model, Models } from "./models";
 import { KiloServer } from "./server";
 import { AgentExtension, McpServer, ServerEnv, Tool, ToolApproval } from "./tools";
 import { KiloWorkStyle } from "./work-style";
+import { MailAccounts } from "./mail";
 
 export * from "./account";
 export * from "./chat-stamp";
@@ -15,6 +16,7 @@ export * from "./chats";
 export * from "./external-apps";
 export * from "./generation";
 export * from "./models";
+export * from "./mail";
 export * from "./server";
 export * from "./tools";
 export * from "./work-style";
@@ -47,6 +49,7 @@ export const CORE_DEFINITIONS: PluginDefinitions = {
 		Models,
 		ExternalApps,
 		KiloWorkStyle,
+		MailAccounts,
 	],
 	objectTypes: [Chat, Model],
 };

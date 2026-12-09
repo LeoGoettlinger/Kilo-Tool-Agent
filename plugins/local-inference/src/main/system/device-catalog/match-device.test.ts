@@ -50,6 +50,13 @@ describe("CanIRun hardware catalog", () => {
 		expect(matchCanIRunGpu("NVIDIA GB10-1-A")).toEqual(expected);
 	});
 
+	it("recognizes RTX Spark, which CanIRun doesn't list, by its Windows GPU name", () => {
+		const expected = { name: "RTX Spark N1X", vram: 128, bw: 300, cores: 6_144 };
+		expect(matchCanIRunGpu("NVIDIA RTX Spark N1X")).toEqual(expected);
+		expect(matchCanIRunGpu("NVIDIA RTX Spark")).toEqual(expected);
+		expect(matchCanIRunGpu("NVIDIA GeForce RTX 5090")?.name).toBe("RTX 5090");
+	});
+
 	it("covers Apple, mobile, and Raspberry Pi presets", () => {
 		expect(matchCanIRunApple("Apple M4 Max")).toMatchObject({ name: "m4 max", bw: 546 });
 		expect(matchCanIRunMobile("ANGLE Adreno 830")).toMatchObject({

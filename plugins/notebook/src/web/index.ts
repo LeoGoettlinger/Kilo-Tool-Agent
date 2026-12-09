@@ -35,7 +35,7 @@ function withCloseGuards(guards: CloseGuards, Pane: ComponentType<PaneProps>) {
  * code shown on the agent's notebook code permission card.
  */
 export const notebookWebEntry = definePlugin({
-	activate(sdk) {
+	register(sdk) {
 		const guards = new CloseGuards();
 		sdk.extensions.implement(PaneKind, "notebook", {
 			component: withCloseGuards(guards, NotebookPane),

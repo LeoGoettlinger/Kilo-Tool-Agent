@@ -3,13 +3,16 @@ import type { BrowserWindow } from "electron";
 import {
 	KernelAppMenu,
 	KernelClipboard,
+	KernelCommand,
 	KernelDataCollection,
 	KernelDialogs,
 	KernelError,
+	KernelKeybindings,
 	KernelKeychain,
 	KernelNativeTheme,
 	KernelNotifications,
 	KernelOs,
+	KernelTrash,
 	KernelUpdater,
 	type AppMenuNode,
 	type PluginSdk,
@@ -48,6 +51,10 @@ export interface HostPrimitiveDeps {
 		showLogs(): boolean;
 		logFilePath(): string;
 	};
+	readonly trash: {
+		/** Moves a file or folder to the trash; false when the path was refused or the OS failed. */
+		moveToTrash(path: string): Promise<boolean>;
+	};
 	readonly dataCollection: {
 		choice(): boolean;
 		allowed(): boolean;
@@ -67,6 +74,8 @@ export interface HostPrimitiveDeps {
 	};
 	/** A window's native menu tree, to show while that window is focused. */
 	readonly appMenu: (windowId: string, menus: readonly AppMenuNode[]) => void;
+	/** Rebuilds the native menu when commands or keybindings change. */
+	readonly refreshAppMenu?: () => void;
 	readonly nativeTheme: {
 		readonly source: ThemeSource;
 		shouldUseDarkColors(): boolean;
@@ -86,11 +95,12 @@ export interface HostPrimitiveDeps {
 /**
  * Provides the kernel's host-primitive domain objects. Each one requires the
  * matching host permission from callers (checked by the domain registry);
- * keychain entries are namespaced by the calling plugin, and an app menu
- * belongs to the window that set it.
+ * keychain entries are namespaced by the calling plugin, keychain and trash
+ * refuse windows (`homeCallersOnly`), and an app menu belongs to the window
+ * that set it.
  */
 export function provideHostPrimitives(kernelSdk: PluginSdk, deps: HostPrimitiveDeps): void {
-	kernelSdk.domainObjects.provide(KernelDialogs, {
+	kernelSdk.domainObjects.provide(KernelDialogs, () => ({
 		initialState: {},
 		methods: {
 			open: async ({ title, directory, multiple, defaultPath, filters }) => {
@@ -125,16 +135,16 @@ export function provideHostPrimitives(kernelSdk: PluginSdk, deps: HostPrimitiveD
 				return { response: result.response };
 			},
 		},
-	});
+	}));
 
-	kernelSdk.domainObjects.provide(KernelClipboard, {
+	kernelSdk.domainObjects.provide(KernelClipboard, () => ({
 		initialState: {},
 		methods: {
 			writeText: ({ text }) => deps.clipboard.writeText(text),
 		},
-	});
+	}));
 
-	kernelSdk.domainObjects.provide(KernelOs, {
+	kernelSdk.domainObjects.provide(KernelOs, () => ({
 		initialState: {},
 		methods: {
 			openExternal: ({ url }) => deps.os.openExternal(url),
@@ -146,7 +156,18 @@ export function provideHostPrimitives(kernelSdk: PluginSdk, deps: HostPrimitiveD
 			showLogs: () => ({ revealed: deps.os.showLogs() }),
 			logFilePath: () => deps.os.logFilePath(),
 		},
-	});
+	}));
+
+	kernelSdk.domainObjects.provide(KernelTrash, () => ({
+		initialState: {},
+		methods: {
+			moveToTrash: async ({ path }) => {
+				if (!(await deps.trash.moveToTrash(path))) {
+					throw new KernelError("BUSINESS", "The item could not be moved to the trash.");
+				}
+			},
+		},
+	}));
 
 	const consent = deps.dataCollection;
 	const consentState = () => ({
@@ -155,7 +176,7 @@ export function provideHostPrimitives(kernelSdk: PluginSdk, deps: HostPrimitiveD
 		installationId: consent.installationId(),
 		environment: consent.environment,
 	});
-	const dataCollection = kernelSdk.domainObjects.provide(KernelDataCollection, {
+	const dataCollection = kernelSdk.domainObjects.provide(KernelDataCollection, () => ({
 		initialState: consentState(),
 		methods: {
 			setChoice: async ({ allowed }) => {
@@ -171,10 +192,10 @@ export function provideHostPrimitives(kernelSdk: PluginSdk, deps: HostPrimitiveD
 				}
 			},
 		},
-	});
+	}));
 	consent.onChange(() => dataCollection.setState(consentState()));
 
-	kernelSdk.domainObjects.provide(KernelNotifications, {
+	kernelSdk.domainObjects.provide(KernelNotifications, () => ({
 		initialState: {},
 		methods: {
 			show: ({ title, body, silent }) =>
@@ -185,9 +206,9 @@ export function provideHostPrimitives(kernelSdk: PluginSdk, deps: HostPrimitiveD
 				}),
 			setBadge: ({ count }) => void deps.notifications.setBadge(count),
 		},
-	});
+	}));
 
-	kernelSdk.domainObjects.provide(KernelAppMenu, {
+	kernelSdk.domainObjects.provide(KernelAppMenu, (ctx) => ({
 		initialState: {},
 		methods: {
 			setMenu: ({ menus }, caller) => {
@@ -197,9 +218,20 @@ export function provideHostPrimitives(kernelSdk: PluginSdk, deps: HostPrimitiveD
 				deps.appMenu(caller.windowId, menus);
 			},
 		},
-	});
+		start() {
+			if (!deps.refreshAppMenu) return;
+			const refresh = deps.refreshAppMenu;
+			ctx.extensions.subscribe(KernelCommand, refresh);
+			ctx.domainObjects.track(KernelKeybindings, {
+				added: (keybindings) => {
+					ctx.onDispose(keybindings.subscribe(refresh));
+				},
+				removed: () => {},
+			});
+		},
+	}));
 
-	const nativeTheme = kernelSdk.domainObjects.provide(KernelNativeTheme, {
+	const nativeTheme = kernelSdk.domainObjects.provide(KernelNativeTheme, () => ({
 		initialState: {
 			source: deps.nativeTheme.source,
 			shouldUseDarkColors: deps.nativeTheme.shouldUseDarkColors(),
@@ -214,7 +246,7 @@ export function provideHostPrimitives(kernelSdk: PluginSdk, deps: HostPrimitiveD
 			},
 			setChrome: (chrome) => deps.nativeTheme.setChrome(chrome),
 		},
-	});
+	}));
 	deps.nativeTheme.onUpdated(() =>
 		nativeTheme.update((state) => ({
 			...state,
@@ -223,25 +255,25 @@ export function provideHostPrimitives(kernelSdk: PluginSdk, deps: HostPrimitiveD
 	);
 
 	const account = (pluginId: string, key: string) => `${pluginId}:${key}`;
-	kernelSdk.domainObjects.provide(KernelKeychain, {
+	kernelSdk.domainObjects.provide(KernelKeychain, () => ({
 		initialState: {},
 		methods: {
 			get: ({ key }, caller) => deps.keychain.get(account(caller.pluginId, key)),
 			set: ({ key, value }, caller) => deps.keychain.set(account(caller.pluginId, key), value),
 			delete: ({ key }, caller) => deps.keychain.delete(account(caller.pluginId, key)),
 		},
-	});
+	}));
 
 	const updater = deps.updater;
 	if (updater) {
-		const provider = kernelSdk.domainObjects.provide(KernelUpdater, {
+		const provider = kernelSdk.domainObjects.provide(KernelUpdater, () => ({
 			initialState: KernelUpdater.state.parse(updater.state),
 			methods: {
 				check: async () => actionResult(await updater.check()),
 				install: () => actionResult(updater.install()),
 				setTrack: async ({ track }) => actionResult(await updater.setTrack(track)),
 			},
-		});
+		}));
 		updater.onChange((state) => provider.setState(KernelUpdater.state.parse(state)));
 	}
 }

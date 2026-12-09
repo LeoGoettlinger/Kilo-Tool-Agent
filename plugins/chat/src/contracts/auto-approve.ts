@@ -48,3 +48,31 @@ export function neverAutoReplied(metadata: Readonly<Record<string, unknown>>): b
 export function needsPerson(metadata: Readonly<Record<string, unknown>>): boolean {
 	return neverAutoReplied(metadata) || hasFlag(metadata, "skillShell");
 }
+
+export type AutoAnswerPolicy = "auto" | "sign-in-only" | "off";
+
+export interface AutoAnswerEligibility {
+	readonly mode: ApprovalMode | undefined;
+	readonly signedIn: boolean;
+	readonly hasSignInTools: boolean;
+}
+
+/** Which permission requests main's auto-approver will currently hold and answer. */
+export function autoAnswerPolicy(eligibility: AutoAnswerEligibility): AutoAnswerPolicy {
+	if (eligibility.mode === "auto") return "auto";
+	return !eligibility.signedIn && eligibility.hasSignInTools ? "sign-in-only" : "off";
+}
+
+/** Whether main's auto-approver will hold and answer this request rather than leaving it for the person. */
+export function willAutoAnswerPermission(
+	metadata: Readonly<Record<string, unknown>>,
+	eligibility: {
+		readonly mode: ApprovalMode | undefined;
+		readonly signedIn: boolean;
+		readonly matchesSignInTool: boolean;
+	},
+): boolean {
+	if (needsPerson(metadata)) return false;
+	if (eligibility.mode === "auto") return true;
+	return !eligibility.signedIn && eligibility.matchesSignInTool;
+}

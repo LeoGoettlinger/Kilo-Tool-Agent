@@ -1,10 +1,22 @@
 import { MarkdownContent } from "@kilo-desktop/ui/components/markdown-content";
 import type { MarkdownRendererComponents } from "@kilo-desktop/ui/lib/markdown-extension";
 import { createMermaidMarkdownExtension } from "@kilo-desktop/ui/components/mermaid-diagram";
-import { useEffect, useState } from "react";
+import { useContextKey } from "@kilo-desktop/kernel/web";
+import { FocusRail } from "@kilo-desktop/ui/components/reading/focus-rail";
+import { blockIndexAt, readingBlocks } from "@kilo-desktop/ui/lib/reading/blocks";
+import { useEffect, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 import type { FileReadResult } from "../../contracts/models.js";
 import type { ReadFile } from "../documents.js";
+import {
+	useFilesFocusContainer,
+	useFilesFocusSession,
+	useFilesReading,
+	useFocusShortcut,
+	type FileFocusTarget,
+} from "../reading/files-reading.js";
+import { useFocusSourceRegistration } from "../reading/use-files-focus-source.js";
 import { createFilesPreviewMarkdownExtension } from "./FilesPreviewMarkdownExtension.js";
 
 const mermaidExtension = createMermaidMarkdownExtension();
@@ -77,17 +89,20 @@ export function MarkdownPreview({
 	workspaceDirectory,
 	read,
 	onOpenFile,
+	workSessionId,
 }: {
 	readonly contents: string;
 	readonly relativePath: string;
 	readonly workspaceDirectory: string;
 	readonly read: ReadFile;
 	readonly onOpenFile: (relativePath: string) => void;
+	readonly workSessionId?: string;
 }) {
 	const fileLinks = createFilesPreviewMarkdownExtension({
 		workspaceDirectory,
 		relativePath,
 		onOpenFile,
+		...(workSessionId ? { workSessionId } : {}),
 	});
 	const extensions = [fileLinks, mermaidExtension];
 	// MarkdownContent rebuilds its component map whenever these identities change,
@@ -103,13 +118,98 @@ export function MarkdownPreview({
 			/>
 		),
 	};
-	return (
+	const markdown = (
 		<MarkdownContent
-			className="min-h-0 max-w-none flex-1 overflow-auto px-6 py-5"
+			className="max-w-none"
 			components={components}
-			data-qa-id="files-markdown-preview"
 			extensions={extensions}
 			text={contents}
 		/>
+	);
+	// Without Reading Mode (no kilo.files window entry around it) the preview stands alone.
+	if (!useFilesReading()) {
+		return (
+			<div className="min-h-0 flex-1 overflow-auto px-6 py-5" data-qa-id="files-markdown-preview">
+				{markdown}
+			</div>
+		);
+	}
+	return (
+		<ReadingMarkdownPreview hasText={contents.trim() !== ""}>{markdown}</ReadingMarkdownPreview>
+	);
+}
+
+/**
+ * The preview as a reading surface: offers "Read from here" beside hovered
+ * paragraphs, ⌘⇧F shortcut registration, and the Reading Mode portal.
+ */
+function ReadingMarkdownPreview({ hasText, children }: { hasText: boolean; children: ReactNode }) {
+	const context = useFilesReading();
+	const reading = context?.reading;
+	const secondary = useContextKey("kernel/secondaryWindow");
+	const shortcut = useFocusShortcut();
+	const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
+	const surface = () => scroller?.querySelector(".aui-md") ?? null;
+	const targetNearMiddle = (): FileFocusTarget | null => {
+		const root = surface();
+		if (!root || !scroller) return null;
+		const box = scroller.getBoundingClientRect();
+		return {
+			kind: "file",
+			block: Math.max(0, blockIndexAt(readingBlocks(root), box.top + box.height / 2)),
+		};
+	};
+	const blockCount = () => {
+		const root = surface();
+		return root ? readingBlocks(root).length : 0;
+	};
+	useFocusSourceRegistration({
+		available: hasText,
+		targetNearMiddle,
+		reveal: (target) => {
+			const root = surface();
+			const block = root ? readingBlocks(root)[target.block] : undefined;
+			block?.elements[0]?.scrollIntoView({ block: "center" });
+		},
+		blockCount,
+	});
+	const enter = (target = targetNearMiddle()) => {
+		if (!context || !target) return;
+		void context.reading.enter(context, target, "rail", blockCount());
+	};
+	return (
+		<div className="relative flex min-h-0 flex-1 flex-col">
+			<div
+				ref={setScroller}
+				className="relative min-h-0 flex-1 overflow-auto px-6 py-5"
+				data-qa-id="files-markdown-preview"
+			>
+				{/* The surface sits inside the scroller: the rail looks for surfaces within its host. */}
+				<div data-reading-surface="file">{children}</div>
+				{reading && !secondary && hasText ? (
+					<FocusRail
+						host={scroller}
+						onFocusFrom={(target) => enter({ kind: "file", block: target.index })}
+						{...(shortcut ? { shortcut } : {})}
+						qaId="files-focus-rail"
+					/>
+				) : null}
+			</div>
+			<FilesFocusPortal>{children}</FilesFocusPortal>
+		</div>
+	);
+}
+
+/** The rendered Markdown, portalled into the Focus take-over while this pane is being read. */
+function FilesFocusPortal({ children }: { children: ReactNode }) {
+	const context = useFilesReading();
+	const session = useFilesFocusSession(context?.reading);
+	const container = useFilesFocusContainer(context?.reading);
+	if (!context || !container || session?.paneId !== context.paneId) return null;
+	return createPortal(
+		<div data-reading-surface="file" data-qa-id="files-focus-markdown">
+			{children}
+		</div>,
+		container,
 	);
 }

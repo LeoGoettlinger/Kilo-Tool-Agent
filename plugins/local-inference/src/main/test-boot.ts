@@ -33,8 +33,10 @@ import {
 	LOCAL_INFERENCE_DEFINITIONS,
 	LOCAL_INFERENCE_PLUGIN_ID,
 	LocalModels,
+	ModelLaunchRecipePoint,
 	ModelServer,
 	type LocalModel,
+	type ModelLaunchRecipe,
 } from "../contracts";
 import { createLocalInferenceMainEntry, type LocalInferenceMainOptions } from "./entry";
 import type { LlamaRouterManagerOptions, LlamaRouterStatus } from "./runtime/LlamaRouterManager";
@@ -87,6 +89,8 @@ export function fakeRouter() {
 		prepareModel,
 		/** How the entry asks for llama.cpp. */
 		resolveExecutable: () => options!.resolveExecutable(),
+		/** The launch recipe the entry hands the router for a model. */
+		launchRecipe: (model: LocalModel) => options!.launchRecipe?.(model) ?? null,
 		create: ((given) => {
 			options = given;
 			onStatusChange = given.onStatusChange ?? (() => {});
@@ -126,6 +130,50 @@ export function fakeProxy() {
 	};
 }
 
+/** A plugin contributing launch recipes; `setRecipe` changes them and calls back. */
+export function launchRecipeStandIn(
+	pluginId: string,
+	initial: (model: LocalModel) => ModelLaunchRecipe | null,
+	options: { readonly priority?: number } = {},
+) {
+	let recipeFor = initial;
+	const listeners = new Set<() => void>();
+	const registration = testPlugin(pluginId, {
+		manifest: {
+			requires: { [ModelLaunchRecipePoint.id]: "optional" },
+			contributes: {
+				extensions: {
+					[ModelLaunchRecipePoint.id]: [
+						{
+							id: "recipes",
+							title: pluginId,
+							...(options.priority === undefined ? {} : { priority: options.priority }),
+						},
+					],
+				},
+			},
+		},
+		entry: definePlugin({
+			register(sdk) {
+				sdk.extensions.implement(ModelLaunchRecipePoint, "recipes", {
+					recipeFor: (model) => recipeFor(model),
+					subscribe: (onChange) => {
+						listeners.add(onChange);
+						return () => listeners.delete(onChange);
+					},
+				});
+			},
+		}),
+	});
+	return {
+		registration,
+		setRecipe(next: (model: LocalModel) => ModelLaunchRecipe | null) {
+			recipeFor = next;
+			for (const listener of listeners) listener();
+		},
+	};
+}
+
 /** A plugin contributing one way to get llama.cpp. */
 export function runtimeStandIn(
 	pluginId: string,
@@ -148,7 +196,7 @@ export function runtimeStandIn(
 			},
 		},
 		entry: definePlugin({
-			activate(sdk) {
+			register(sdk) {
 				sdk.extensions.implement(LlamaRuntime, "runtime", { resolveExecutable });
 			},
 		}),
@@ -162,17 +210,19 @@ function shellStandIn(openSettings: (section: string | undefined) => void): Plug
 		manifest: shellManifest,
 		definitions: SHELL_DEFINITIONS,
 		entry: definePlugin({
-			activate(sdk) {
-				sdk.domainObjects.provide(Navigation, {
+			register(sdk) {
+				sdk.domainObjects.provide(Navigation, () => ({
 					initialState: { windows: {} },
 					methods: {
 						navigate: unused,
 						openSettings: ({ section }) => openSettings(section),
 						goHome: unused,
 						openDialog: unused,
+						openTakeover: unused,
+						closeTakeover: unused,
 						reportLocation: unused,
 					},
-				});
+				}));
 			},
 		}),
 	};
@@ -212,7 +262,7 @@ export async function bootLocalInferenceMain(options: BootOptions = {}) {
 	const shell: PluginRegistration = { manifest: shellManifest, definitions: SHELL_DEFINITIONS };
 	const { main } = await createTestKernelPair({
 		main: [
-			...(withoutCore ? [] : [{ ...core, entry: definePlugin({ activate() {} }) }]),
+			...(withoutCore ? [] : [{ ...core, entry: definePlugin({ register() {} }) }]),
 			...(withoutShell ? [] : [shellStandIn(openSettings)]),
 			...(plugins ?? []),
 			{
@@ -255,7 +305,7 @@ export async function bootLocalInferenceMain(options: BootOptions = {}) {
 			{
 				manifest,
 				definitions: LOCAL_INFERENCE_DEFINITIONS,
-				entry: definePlugin({ activate() {} }),
+				entry: definePlugin({ register() {} }),
 			},
 		],
 		mainHostServices: (pluginId) =>

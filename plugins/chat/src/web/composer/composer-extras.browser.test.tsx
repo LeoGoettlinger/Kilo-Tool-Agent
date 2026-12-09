@@ -272,7 +272,7 @@ function footerContributor(view: () => ReactNode) {
 			},
 		},
 		web: {
-			activate(sdk) {
+			register(sdk) {
 				sdk.extensions.implement(ComposerAction, "branch", { kind: "view", Component: view });
 			},
 		} satisfies PluginEntry,

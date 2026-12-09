@@ -15,7 +15,6 @@ import {
 
 import { protocolSchemes, BUNDLED_PLUGINS } from "@kilo-desktop/bundled-plugins";
 import {
-	KernelCommand,
 	KernelError,
 	KernelKeybindings,
 	resolveKeybindings,
@@ -179,7 +178,23 @@ export class KernelApplication {
 		}
 	}
 
+	/**
+	 * Marks the start of a new application session in the main log with a
+	 * version/platform/pid banner, so session boundaries and build/OS context
+	 * are easy to spot when scanning or grepping a log file.
+	 */
+	#logAppSessionStart(): void {
+		const { appVersion, isPackaged } = this.#app.metadata;
+		const divider = "=".repeat(100);
+		this.#logger.info(
+			`New application session started\n${divider}\n` +
+				`version=${appVersion} | packaged=${isPackaged} | track=${RELEASE_TRACK} | platform=${process.platform} | arch=${process.arch} | pid=${process.pid}\n` +
+				divider,
+		);
+	}
+
 	async start(): Promise<void> {
+		this.#logAppSessionStart();
 		const identity = getAppIdentity(this.#app.metadata.isPackaged ? RELEASE_TRACK : "development");
 		this.#app.setIdentity(identity);
 		if (!this.#app.requestSingleInstanceLock()) {
@@ -240,7 +255,6 @@ export class KernelApplication {
 		this.#mark("plugins activated");
 		void loginEnvironment.then(() => this.#mark("login environment ready"));
 		this.#watchSystem(kernel);
-		this.#watchMenuCommands(kernel);
 		this.#openMainWindow(kernel);
 		await this.#windows.whenReady();
 		this.#windows.reveal();
@@ -372,6 +386,7 @@ export class KernelApplication {
 				showLogs: () => this.#shell.showItemInFolder(getLogFilePath()),
 				logFilePath: () => getLogFilePath(),
 			},
+			trash: { moveToTrash: (filePath) => this.#shell.trashItem(filePath) },
 			notifications: {
 				show: (input) => notifications.show({ ...input, type: "info" }),
 				setBadge: (count) => notifications.setBadge(count),
@@ -393,6 +408,7 @@ export class KernelApplication {
 			},
 			appMenu: (windowId: string, menus: readonly AppMenuNode[]) =>
 				this.#menus.set(windowId, menus),
+			refreshAppMenu: () => this.#menus.refresh(),
 			nativeTheme: {
 				source: nativeTheme.themeSource,
 				shouldUseDarkColors: () => nativeTheme.shouldUseDarkColors,
@@ -574,17 +590,6 @@ export class KernelApplication {
 			chord: (key) => byCommand[key]?.[0],
 			run: (key) => kernel?.commands.executeInWindow(windowId, key),
 		};
-	}
-
-	/** Redraws the menu when commands or their shortcuts change. */
-	#watchMenuCommands(kernel: MainKernel): void {
-		const stopCommands = kernel.extensions.subscribe((pointId) => {
-			if (pointId === KernelCommand.id) this.#menus.refresh();
-		});
-		const stopKeybindings = kernel.kernelSdk.domainObjects
-			.get(KernelKeybindings)
-			?.subscribe(() => this.#menus.refresh());
-		this.#disposers.push(stopCommands, () => stopKeybindings?.());
 	}
 
 	/**

@@ -1,4 +1,4 @@
-import type { PluginSdk } from "@kilo-desktop/kernel";
+import type { DomainObjectAccess } from "@kilo-desktop/kernel";
 
 import { KiloAccount } from "../../contracts";
 
@@ -10,7 +10,7 @@ export interface SignedInState {
 }
 
 /** Follows `kilo.core/account`'s `signedIn`; signed out while it is unknown or not provided. */
-export function followSignedIn(sdk: PluginSdk): SignedInState {
+export function followSignedIn(sdk: { readonly domainObjects: DomainObjectAccess }): SignedInState {
 	const listeners = new Set<() => void>();
 	let signedIn = false;
 	const set = (next: boolean) => {

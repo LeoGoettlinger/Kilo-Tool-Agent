@@ -21,7 +21,10 @@ import { ProviderIcon } from "@kilo-desktop/ui/components/provider-icon";
 import { Skeleton, SkeletonText } from "@kilo-desktop/ui/components/skeleton";
 import { Spinner } from "@kilo-desktop/ui/components/spinner";
 import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
-import { SettingsPageHeader } from "@kilo-desktop/ui/components/settings-page-header";
+import {
+	SettingsPageHeader,
+	SettingsTarget,
+} from "@kilo-desktop/ui/components/settings-page-header";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
 
 import { AddProviderDialog } from "./AddProviderDialog";
@@ -32,6 +35,7 @@ import {
 	isEnvironmentSourced,
 } from "./ai-provider-rows";
 import { CustomProviderForm } from "./CustomProviderDialog";
+import { supportsPlainApiKeyEdit } from "./provider-auth";
 import { ProviderApiKeyEditor } from "./ProviderApiKeyEditor";
 import { useAiProviders, type AiProvidersModel } from "./use-ai-providers";
 
@@ -55,7 +59,9 @@ type SubmittedEdit = { aiProviderId: string; kind: EditorKind };
 
 function editorKind(provider: AiProvider): EditorKind | null {
 	if (isCustom(provider)) return "custom";
-	return provider.canDisconnect ? "api" : null;
+	return provider.source === "api" && provider.canDisconnect && supportsPlainApiKeyEdit(provider)
+		? "api"
+		: null;
 }
 
 async function settle(task: () => Promise<unknown>): Promise<boolean> {
@@ -85,16 +91,21 @@ export function AiProviderList({ hiddenAiProviderIds, featured }: AiProviderList
 	if (!providers.available) {
 		return (
 			<ListShell state="unavailable">
-				<p className="text-muted-foreground text-sm" data-qa-id="kilo-providers-unavailable">
-					Provider management is available in Kilo Desktop.
-				</p>
+				<SettingsTarget setting="kilo.shell/add-ai-provider">
+					<p className="text-muted-foreground text-sm" data-qa-id="kilo-providers-unavailable">
+						Provider management is available in Kilo Desktop.
+					</p>
+				</SettingsTarget>
 			</ListShell>
 		);
 	}
 
 	const addOpen = dialog?.type === "add";
 	const removeProvider = dialog?.type === "remove" ? dialog.provider : null;
-	const { listed, popular } = groupAiProviders(providers.aiProviders, new Set(hiddenAiProviderIds));
+	const { listed, popular, other } = groupAiProviders(
+		providers.aiProviders,
+		new Set(hiddenAiProviderIds),
+	);
 	const blockedIds = Object.keys(providers.aiProviders);
 	const loading = providers.loading;
 
@@ -160,16 +171,18 @@ export function AiProviderList({ hiddenAiProviderIds, featured }: AiProviderList
 		<ListShell
 			state={loading ? "loading" : "ready"}
 			action={
-				<Button
-					type="button"
-					size="sm"
-					disabled={loading || providers.loadFailed || providers.pending}
-					onClick={() => setDialog({ type: "add" })}
-					data-qa-id="kilo-providers-add-provider"
-				>
-					<PlusIcon data-icon="inline-start" />
-					Add AI Provider
-				</Button>
+				<SettingsTarget setting="kilo.shell/add-ai-provider" className="rounded-md">
+					<Button
+						type="button"
+						size="sm"
+						disabled={loading || providers.loadFailed || providers.pending}
+						onClick={() => setDialog({ type: "add" })}
+						data-qa-id="kilo-providers-add-provider"
+					>
+						<PlusIcon data-icon="inline-start" />
+						Add AI Provider
+					</Button>
+				</SettingsTarget>
 			}
 		>
 			{featured || loading || listed.length > 0 ? (
@@ -247,7 +260,8 @@ export function AiProviderList({ hiddenAiProviderIds, featured }: AiProviderList
 			<AddProviderDialog
 				key={`add:${addOpen ? "open" : "closed"}`}
 				open={addOpen}
-				providers={popular}
+				recommended={popular}
+				other={other}
 				blockedIds={blockedIds}
 				pending={providers.pending}
 				connectError={providers.connectError}
@@ -257,9 +271,18 @@ export function AiProviderList({ hiddenAiProviderIds, featured }: AiProviderList
 				}}
 				onResetConnect={providers.resetConnect}
 				onResetSave={providers.resetSave}
-				onConnect={async (provider, apiKey) => {
-					if (await settle(() => providers.connect(provider.id, apiKey))) setDialog(null);
+				onConnect={async (provider, apiKey, metadata) => {
+					if (await settle(() => providers.connect(provider.id, apiKey, metadata))) setDialog(null);
 				}}
+				onAuthorizeOAuth={(provider, method, inputs) =>
+					providers.authorizeOAuth(provider.id, method, inputs)
+				}
+				onCompleteOAuth={(provider, method, code) =>
+					providers.completeOAuth(provider.id, method, code)
+				}
+				onCancelOAuth={(provider) => providers.cancelOAuth(provider.id)}
+				onOpenExternal={providers.openExternal}
+				onCopyText={providers.copyText}
 				onSaveCustom={async (input) => {
 					if (await settle(() => providers.saveCustom(input))) setDialog(null);
 				}}

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { KernelApp, KernelService, KernelServices, type ServiceImplementation } from "../builtins";
+import { KernelError } from "../errors";
 import type { PluginSdk } from "../sdk";
 import { testPlugin } from "../test-fixtures";
 import { createMainKernel } from "./main-kernel";
@@ -25,7 +26,7 @@ function servicePlugin(
 			...extra.manifest,
 		},
 		entry: {
-			activate: (sdk) => {
+			register: (sdk) => {
 				sdk.extensions.implement(KernelService, "svc", implementation);
 				extra.activate?.(sdk);
 			},
@@ -268,7 +269,7 @@ describe("service supervision — plugins behind a manifest `when`", () => {
 				testPlugin("acme.flags", {
 					manifest: { contextKeys: [{ id: "flag:*", scope: "global" }] },
 					entry: {
-						activate: (sdk) => {
+						register: (sdk) => {
 							flags = sdk;
 							sdk.context.set("flag:beta", true);
 						},
@@ -401,6 +402,42 @@ describe("service supervision — failures", () => {
 		expect(statusOf(kernel, "acme.svc/svc")).not.toHaveProperty("error");
 	});
 
+	it("keeps a failure's local detail on the record, apart from its message, until the next start", async () => {
+		let healthy = false;
+		const start = vi.fn(async () => {
+			if (!healthy) {
+				throw new KernelError("BUSINESS", "Server exited before becoming ready (code 1).", {
+					detail: "Configuration is invalid\n↳ Unrecognized key: reasoning_display",
+				});
+			}
+		});
+		const kernel = createMainKernel({
+			host: host(),
+			registrations: [
+				servicePlugin(
+					"acme.svc",
+					{ title: "Server", kind: "daemon", restart: { policy: "never" } },
+					{ start },
+				),
+			],
+		});
+		await kernel.start();
+		await kernel.windowShown();
+
+		expect(statusOf(kernel, "acme.svc/svc")).toMatchObject({
+			status: "failed",
+			error: "Server exited before becoming ready (code 1).",
+			detail: "Configuration is invalid\n↳ Unrecognized key: reasoning_display",
+		});
+
+		healthy = true;
+		await kernel.kernelSdk.domainObjects
+			.get(KernelServices)!
+			.methods.restart({ key: "acme.svc/svc" });
+		expect(statusOf(kernel, "acme.svc/svc")).toMatchObject({ status: "ready" });
+		expect(statusOf(kernel, "acme.svc/svc")).not.toHaveProperty("detail");
+	});
+
 	it("restarts a daemon that reports a crash after becoming ready", async () => {
 		vi.useFakeTimers();
 		let fail: ((error: unknown) => void) | undefined;
@@ -474,6 +511,35 @@ describe("service supervision — stopping", () => {
 		await vi.advanceTimersByTimeAsync(100);
 
 		await expect(stopping).resolves.toBeUndefined();
+		expect(statusOf(kernel, "acme.svc/svc")?.status).toBe("stopped");
+	});
+
+	it("still stops a service without a stop() hook after it has been restarted once", async () => {
+		const signals: AbortSignal[] = [];
+		const kernel = createMainKernel({
+			host: host(),
+			registrations: [
+				servicePlugin(
+					"acme.svc",
+					{ title: "Signal-only", kind: "daemon" },
+					{ start: ({ signal }) => void signals.push(signal) },
+				),
+			],
+		});
+		await kernel.start();
+		await kernel.windowShown();
+		expect(signals).toHaveLength(1);
+
+		await kernel.kernelSdk.domainObjects
+			.get(KernelServices)!
+			.methods.restart({ key: "acme.svc/svc" });
+		expect(signals).toHaveLength(2);
+		expect(signals[0]!.aborted).toBe(true);
+		expect(signals[1]!.aborted).toBe(false);
+
+		await kernel.stop();
+
+		expect(signals[1]!.aborted).toBe(true);
 		expect(statusOf(kernel, "acme.svc/svc")?.status).toBe("stopped");
 	});
 });

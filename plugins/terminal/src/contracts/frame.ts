@@ -43,6 +43,12 @@ export const terminalFrameConnectSchema = z.object({
 	theme: terminalThemeSchema,
 });
 
+/** Host → frame: ask an already-loaded, unconnected frame to re-announce `terminal:ready`. */
+export const terminalFramePingSchema = z.object({
+	type: z.literal("terminal:ping"),
+	protocolVersion: z.literal(TERMINAL_PROTOCOL_VERSION),
+});
+
 /** Host → frame: clear the screen and scrollback (⌘K while the terminal has focus). */
 export const terminalFrameClearSchema = z.object({
 	type: z.literal("terminal:clear"),

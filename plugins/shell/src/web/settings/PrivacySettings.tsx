@@ -6,7 +6,10 @@ import { useDomainObject, useDomainObjectState } from "@kilo-desktop/kernel/web"
 import { Alert, AlertDescription, AlertTitle } from "@kilo-desktop/ui/components/alert";
 import { ExternalLink } from "@kilo-desktop/ui/components/external-link";
 import { FieldError } from "@kilo-desktop/ui/components/field";
-import { SettingsPageHeader } from "@kilo-desktop/ui/components/settings-page-header";
+import {
+	SettingsPageHeader,
+	SettingsTarget,
+} from "@kilo-desktop/ui/components/settings-page-header";
 import { Skeleton, SkeletonText } from "@kilo-desktop/ui/components/skeleton";
 import { SummaryCard } from "@kilo-desktop/ui/components/summary-card";
 import { Switch } from "@kilo-desktop/ui/components/switch";
@@ -63,27 +66,29 @@ export function PrivacySettings() {
 						</SummaryCard.Row>
 					) : (
 						<div className="divide-border divide-y">
-							<SummaryCard.Row>
-								<SummaryCard.Content>
-									<SummaryCard.Title>
-										<label htmlFor="privacy-data-collection">
-											Share usage analytics and crash reports
-										</label>
-									</SummaryCard.Title>
-									<SummaryCard.Description className="line-clamp-none">
-										Includes the embedded Kilo service and conda environment manager. Chat, sign-in,
-										and updates still use the network.
-									</SummaryCard.Description>
-								</SummaryCard.Content>
-								<SummaryCard.Actions>
-									<Switch
-										id="privacy-data-collection"
-										data-qa-id="privacy-data-collection"
-										checked={pending ?? choice}
-										onCheckedChange={(allowed) => void save(allowed)}
-									/>
-								</SummaryCard.Actions>
-							</SummaryCard.Row>
+							<SettingsTarget setting="kilo.shell/usage-analytics">
+								<SummaryCard.Row>
+									<SummaryCard.Content>
+										<SummaryCard.Title>
+											<label htmlFor="privacy-data-collection">
+												Share usage analytics and crash reports
+											</label>
+										</SummaryCard.Title>
+										<SummaryCard.Description className="line-clamp-none">
+											Includes the embedded Kilo service and conda environment manager. Chat,
+											sign-in, and updates still use the network.
+										</SummaryCard.Description>
+									</SummaryCard.Content>
+									<SummaryCard.Actions>
+										<Switch
+											id="privacy-data-collection"
+											data-qa-id="privacy-data-collection"
+											checked={pending ?? choice}
+											onCheckedChange={(allowed) => void save(allowed)}
+										/>
+									</SummaryCard.Actions>
+								</SummaryCard.Row>
+							</SettingsTarget>
 							{error ? <FieldError className="px-3 py-3 text-sm">{error}</FieldError> : null}
 						</div>
 					)}

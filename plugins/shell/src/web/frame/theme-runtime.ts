@@ -1,4 +1,4 @@
-import type { DomainObjectProvider, PluginSdk } from "@kilo-desktop/kernel";
+import type { PluginSdk } from "@kilo-desktop/kernel";
 import { getThemeAppearance, themeCss } from "@kilo-desktop/ui/themes/app-themes";
 import {
 	APP_THEME_STORAGE_KEY,
@@ -28,55 +28,61 @@ export function startThemeRuntime(sdk: PluginSdk): void {
 	const darkQuery = globalThis.matchMedia(DARK_SCHEME_QUERY);
 	// Read before the first apply overwrites the cache: earlier versions kept preferences only here.
 	const legacy = hasCachedAppearance() ? readCachedAppearance() : null;
-	let preferences = sdk.domainObjects.get(Appearance)?.getState() ?? legacy ?? DEFAULT_APPEARANCE;
 
-	const resolveMode = (): ResolvedColorScheme =>
-		resolveColorScheme(preferences.source, darkQuery.matches);
-	const themeState = () => {
-		const mode = resolveMode();
-		const appearance = getThemeAppearance(
-			{ themeId: preferences.themeId, accentId: preferences.accentId },
-			mode,
-		);
-		return {
-			mode,
-			themeId: appearance.themeId,
-			accentId: preferences.accentId,
-			terminal: appearance.terminal,
-			shiki: appearance.shiki,
-		};
-	};
+	sdk.domainObjects.provide(Theme, (ctx) => {
+		let preferences = ctx.domainObjects.get(Appearance)?.getState() ?? legacy ?? DEFAULT_APPEARANCE;
 
-	const theme: DomainObjectProvider<typeof Theme> = sdk.domainObjects.provide(Theme, {
-		initialState: themeState(),
-		methods: {},
-	});
-	const apply = () => {
-		applyToDocument(preferences, resolveMode());
-		cacheAppearance(preferences);
-		theme.setState(themeState());
-	};
-	apply();
-
-	const onSchemeChange = () => apply();
-	darkQuery.addEventListener("change", onSchemeChange);
-	sdk.onDispose(() => darkQuery.removeEventListener("change", onSchemeChange));
-
-	sdk.domainObjects.track(Appearance, {
-		added: (appearance) => {
-			preferences = appearance.getState();
-			adoptLocalAppearanceOnce(
-				legacy,
-				preferences,
-				(cached) => void appearance.methods.update(cached).catch(() => {}),
+		const resolveMode = (): ResolvedColorScheme =>
+			resolveColorScheme(preferences.source, darkQuery.matches);
+		const themeState = () => {
+			const mode = resolveMode();
+			const appearance = getThemeAppearance(
+				{ themeId: preferences.themeId, accentId: preferences.accentId },
+				mode,
 			);
-			apply();
-			appearance.subscribe((next) => {
-				preferences = next;
+			return {
+				mode,
+				themeId: appearance.themeId,
+				accentId: preferences.accentId,
+				terminal: appearance.terminal,
+				shiki: appearance.shiki,
+			};
+		};
+
+		const apply = () => {
+			applyToDocument(preferences, resolveMode());
+			cacheAppearance(preferences);
+			ctx.setState(themeState());
+		};
+
+		return {
+			initialState: themeState(),
+			methods: {},
+			start() {
 				apply();
-			});
-		},
-		removed: () => {},
+
+				const onSchemeChange = () => apply();
+				darkQuery.addEventListener("change", onSchemeChange);
+				ctx.onDispose(() => darkQuery.removeEventListener("change", onSchemeChange));
+
+				ctx.domainObjects.track(Appearance, {
+					added: (appearance) => {
+						preferences = appearance.getState();
+						adoptLocalAppearanceOnce(
+							legacy,
+							preferences,
+							(cached) => void appearance.methods.update(cached).catch(() => {}),
+						);
+						apply();
+						appearance.subscribe((next) => {
+							preferences = next;
+							apply();
+						});
+					},
+					removed: () => {},
+				});
+			},
+		};
 	});
 }
 

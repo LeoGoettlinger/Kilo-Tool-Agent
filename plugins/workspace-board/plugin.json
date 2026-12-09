@@ -21,6 +21,11 @@
 			"id": "board",
 			"home": "main",
 			"description": "The board's columns and the sessions placed in them."
+		},
+		{
+			"id": "window",
+			"home": "renderer",
+			"description": "This window's optimistic view of the workspace board."
 		}
 	],
 	"contributes": {

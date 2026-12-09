@@ -38,13 +38,10 @@ Everyone who takes part follows our [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Building from source
 
-[CONTRIBUTING.md](CONTRIBUTING.md) has the prerequisites and build steps. Install pulls
-`@anaconda/playwright-utils` from GitHub Packages, which needs a GitHub token with
-`read:packages` even for public packages. In short:
+[CONTRIBUTING.md](CONTRIBUTING.md) has the prerequisites and build steps. In short:
 
 ```bash
 corepack enable
-pnpm config set "//npm.pkg.github.com/:_authToken" <token-with-read:packages>
 pnpm install --frozen-lockfile
 pnpm dev
 ```
@@ -52,6 +49,7 @@ pnpm dev
 Builds from source are unsigned and don't update themselves.
 
 To learn how the code is organized, start with [CONTEXT.md](CONTEXT.md) and
-[docs/architecture.md](docs/architecture.md). [docs/plugins](docs/plugins/README.md)
+[docs/architecture.md](docs/architecture.md). The built-in [email integration](docs/email-integration.md)
+explains OAuth setup and its current provider support. [docs/plugins](docs/plugins/README.md)
 explains how plugins work, with an [example plugin](examples/hello-plugin), and
 [docs/releases.md](docs/releases.md) covers release tracks, signing, and CI.

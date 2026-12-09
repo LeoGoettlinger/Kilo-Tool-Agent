@@ -1,4 +1,9 @@
-import { KernelError, type DomainObjectHandle, type PluginSdk } from "@kilo-desktop/kernel";
+import {
+	KernelError,
+	type DomainObjectContext,
+	type DomainObjectHandle,
+	type PluginSdk,
+} from "@kilo-desktop/kernel";
 import { Panes } from "@kilo-desktop/plugin-work-sessions/contracts";
 
 import {
@@ -69,8 +74,10 @@ export function activateMediaViewers(sdk: PluginSdk): void {
 		pending.delete(key);
 	};
 
+	let mediaCtx: DomainObjectContext<typeof MediaViewers> | undefined;
+
 	const drop = (keys: readonly string[]) => {
-		const viewers = { ...provider.state.viewers };
+		const viewers = { ...mediaCtx!.state.viewers };
 		let changed = false;
 		for (const key of keys) {
 			settlePending(key);
@@ -79,7 +86,7 @@ export function activateMediaViewers(sdk: PluginSdk): void {
 			delete viewers[key];
 			changed = true;
 		}
-		if (changed) provider.setState({ viewers });
+		if (changed) mediaCtx!.setState({ viewers });
 	};
 
 	const awaitPane = (key: string) => {
@@ -111,37 +118,7 @@ export function activateMediaViewers(sdk: PluginSdk): void {
 		drop(evicted);
 	};
 
-	const provider = sdk.domainObjects.provide(MediaViewers, {
-		initialState: { viewers: {} },
-		methods: {
-			show: ({ workSessionId, paneId, items }, caller) => {
-				assertChat(caller);
-				const key = mediaViewerKey(workSessionId, paneId);
-				touch(key, items);
-				revision += 1;
-				provider.setState({ viewers: { ...provider.state.viewers, [key]: { revision } } });
-				evictBeyondCap(key);
-				if (!liveKeys().has(key)) awaitPane(key);
-				return { revision };
-			},
-			items: ({ workSessionId, paneId }, caller) => {
-				assertChat(caller);
-				const key = mediaViewerKey(workSessionId, paneId);
-				const items = itemsByKey.get(key);
-				if (!items) return null;
-				touch(key, items);
-				return [...items];
-			},
-			discard: ({ workSessionId, paneId }, caller) => {
-				assertChat(caller);
-				const key = mediaViewerKey(workSessionId, paneId);
-				// An open pane keeps showing its items; they go when it closes.
-				if (!liveKeys().has(key)) drop([key]);
-			},
-		},
-	});
-
-	const closeRestored = (handle: DomainObjectHandle<typeof Panes>) => {
+	function closeRestored(handle: DomainObjectHandle<typeof Panes>): void {
 		for (const [workSessionId, workSession] of Object.entries(handle.getState().byWorkSession)) {
 			for (const pane of workSession.panes) {
 				if (pane.kind !== MEDIA_PANE_KIND) continue;
@@ -149,30 +126,64 @@ export function activateMediaViewers(sdk: PluginSdk): void {
 				void handle.methods.close({ workSessionId, paneId: pane.id }).catch(() => undefined);
 			}
 		}
-	};
+	}
 
-	const prune = () => {
+	function prune(): void {
 		const live = liveKeys();
 		for (const key of live) settlePending(key);
 		drop([...itemsByKey.keys()].filter((key) => !live.has(key) && !pending.has(key)));
-	};
+	}
 
-	let stops: (() => void)[] = [];
-	sdk.domainObjects.track(Panes, {
-		added: (handle) => {
-			panes = handle;
-			closeRestored(handle);
-			stops = [
-				handle.on("closed", ({ workSessionId, pane }) =>
-					drop([mediaViewerKey(workSessionId, pane.id)]),
-				),
-				handle.subscribe(prune),
-			];
-		},
-		removed: () => {
-			for (const stop of stops) stop();
-			stops = [];
-			panes = null;
-		},
+	sdk.domainObjects.provide(MediaViewers, (ctx) => {
+		mediaCtx = ctx;
+		return {
+			initialState: { viewers: {} },
+			methods: {
+				show: ({ workSessionId, paneId, items }, caller) => {
+					assertChat(caller);
+					const key = mediaViewerKey(workSessionId, paneId);
+					touch(key, items);
+					revision += 1;
+					ctx.setState({ viewers: { ...ctx.state.viewers, [key]: { revision } } });
+					evictBeyondCap(key);
+					if (!liveKeys().has(key)) awaitPane(key);
+					return { revision };
+				},
+				items: ({ workSessionId, paneId }, caller) => {
+					assertChat(caller);
+					const key = mediaViewerKey(workSessionId, paneId);
+					const items = itemsByKey.get(key);
+					if (!items) return null;
+					touch(key, items);
+					return [...items];
+				},
+				discard: ({ workSessionId, paneId }, caller) => {
+					assertChat(caller);
+					const key = mediaViewerKey(workSessionId, paneId);
+					// An open pane keeps showing its items; they go when it closes.
+					if (!liveKeys().has(key)) drop([key]);
+				},
+			},
+			start() {
+				let stops: (() => void)[] = [];
+				ctx.domainObjects.track(Panes, {
+					added: (handle) => {
+						panes = handle;
+						closeRestored(handle);
+						stops = [
+							handle.on("closed", ({ workSessionId, pane }) =>
+								drop([mediaViewerKey(workSessionId, pane.id)]),
+							),
+							handle.subscribe(prune),
+						];
+					},
+					removed: () => {
+						for (const stop of stops) stop();
+						stops = [];
+						panes = null;
+					},
+				});
+			},
+		};
 	});
 }

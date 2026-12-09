@@ -39,7 +39,7 @@ function accountPlugin(
 ) {
 	return testPlugin(id, {
 		manifest: { contributes: { extensions: { [point.id]: [{ id: "account" }] } } },
-		entry: { activate: (sdk) => void sdk.extensions.implement(point, "account", source) },
+		entry: { register: (sdk) => void sdk.extensions.implement(point, "account", source) },
 	});
 }
 

@@ -118,3 +118,33 @@ export const writeInputSchema = fileRequestSchema.extend({
 	force: z.boolean().optional(),
 });
 export type WriteInput = z.input<typeof writeInputSchema>;
+export const renameInputSchema = fileRequestSchema.extend({
+	/** The new name inside the same folder: no path separators. */
+	newName: z.string().min(1).max(255),
+});
+export const renameResultSchema = z.object({ relativePath: z.string() });
+export type RenameResult = z.infer<typeof renameResultSchema>;
+
+const openFilePaneSchema = z.object({
+	workSessionId: z.string().min(1).max(256),
+	paneId: z.string().min(1).max(256),
+});
+export const openFileReportSchema = openFilePaneSchema.extend({
+	/** The absolute path of the file the pane shows. */
+	path: z.string().min(1).max(32_768),
+	dirty: z.boolean(),
+	saving: z.boolean(),
+});
+export const openFileSchema = openFileReportSchema.extend({
+	/** The window showing the pane. */
+	windowId: z.string(),
+});
+export type OpenFile = z.infer<typeof openFileSchema>;
+export const openFileForgetSchema = openFilePaneSchema;
+export const openFilesMovedSchema = z.object({
+	workSessionId: z.string().min(1).max(256),
+	/** Absolute paths of the renamed entry, before and after. */
+	from: z.string().min(1).max(32_768),
+	to: z.string().min(1).max(32_768),
+});
+export type OpenFilesMoved = z.infer<typeof openFilesMovedSchema>;

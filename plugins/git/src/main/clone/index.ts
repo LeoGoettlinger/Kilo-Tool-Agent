@@ -32,24 +32,24 @@ export function activateClone(sdk: PluginSdk, deps: CloneAreaDeps): void {
 		environmentReady: ready,
 		onRefreshed: () => repositories.emit("refreshed", {}),
 	});
-	const repositories = sdk.domainObjects.provide(GithubRepositories, {
+	const repositories = sdk.domainObjects.provide(GithubRepositories, () => ({
 		initialState: {},
 		methods: {
 			list: ({ refresh }) => github.list(refresh === undefined ? {} : { refresh }),
 			resolve: ({ repository }) => github.resolve(repository),
 		},
-	});
-	sdk.domainObjects.provide(Clone, {
+	}));
+	sdk.domainObjects.provide(Clone, (ctx) => ({
 		initialState: {},
 		methods: {
 			cloneWorkspace: (input) =>
 				cloneWorkspace(input, {
-					workspaces: sdk.domainObjects.get(Workspaces)?.methods ?? null,
+					workspaces: ctx.domainObjects.get(Workspaces)?.methods ?? null,
 					clone: (source, destination) =>
 						source.kind === "github"
 							? github.clone({ repository: source.repository, destination })
 							: cloneGitUrl(client, { url: source.url, destination }),
 				}),
 		},
-	});
+	}));
 }

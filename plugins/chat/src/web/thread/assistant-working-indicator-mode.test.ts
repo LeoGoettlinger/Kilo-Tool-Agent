@@ -35,6 +35,12 @@ describe("messageHasInFlightActivity", () => {
 			]),
 		).toBe(true);
 	});
+
+	it("is true when a tool call is awaiting permission so auto-approve does not flash the idle indicator", () => {
+		expect(
+			messageHasInFlightActivity([{ type: "tool-call", status: { type: "requires-action" } }]),
+		).toBe(true);
+	});
 });
 
 describe("openCodeTextIsStreaming", () => {

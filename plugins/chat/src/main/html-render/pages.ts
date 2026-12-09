@@ -20,7 +20,7 @@ const joinPath = (directory: string, name: string) =>
  * through; the name moves on instead.
  */
 export function provideHtmlPages(sdk: PluginSdk, writeNewFile: WriteNewFile | undefined): void {
-	sdk.domainObjects.provide(HtmlPages, {
+	sdk.domainObjects.provide(HtmlPages, () => ({
 		initialState: {},
 		methods: {
 			save: async ({ workspaceDirectory, title, html }) => {
@@ -40,5 +40,5 @@ export function provideHtmlPages(sdk: PluginSdk, writeNewFile: WriteNewFile | un
 				throw new KernelError("BUSINESS", `Too many files named "${stem}" already exist.`);
 			},
 		},
-	});
+	}));
 }

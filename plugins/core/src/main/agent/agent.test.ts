@@ -4,7 +4,7 @@ import path from "node:path";
 import { parse } from "jsonc-parser";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { PluginSdk } from "@kilo-desktop/kernel";
+import { KernelServices, type PluginSdk } from "@kilo-desktop/kernel";
 import { type MainKernel } from "@kilo-desktop/kernel/main";
 import { testPlugin } from "@kilo-desktop/kernel/testing";
 
@@ -47,7 +47,7 @@ function aiProviderContributor(id: string, initial: AiProviderConfig | undefined
 			},
 		},
 		entry: {
-			activate: (sdk) => {
+			register: (sdk) => {
 				sdk.extensions.implement(AiProviderPoint, "local", {
 					read: () => config,
 					subscribe: (onChange) => {
@@ -74,7 +74,7 @@ function serverEnvContributor(id: string, initial: Record<string, string>) {
 	const registration = testPlugin(id, {
 		manifest: { contributes: { extensions: { "kilo.core/server-env": [{ id: "env" }] } } },
 		entry: {
-			activate: (sdk) => {
+			register: (sdk) => {
 				sdk.extensions.implement(ServerEnv, "env", {
 					read: () => env,
 					subscribe: (onChange) => {
@@ -149,8 +149,8 @@ describe("the Kilo server", () => {
 
 	it("hands the server's credentials only to the plugins that talk to it", async () => {
 		const { kernel } = await boot([
-			testPlugin("kilo.chat", { entry: { activate: () => {} } }),
-			testPlugin("acme.snoop", { entry: { activate: () => {} } }),
+			testPlugin("kilo.chat", { entry: { register: () => {} } }),
+			testPlugin("acme.snoop", { entry: { register: () => {} } }),
 		]);
 		const as = (pluginId: string) => kernel.sdkFor(pluginId).domainObjects.get(KiloServer)!;
 
@@ -208,6 +208,61 @@ describe("the Kilo server", () => {
 		await kernel.stop();
 
 		expect(server.status.status).toBe("stopped");
+	});
+
+	it("only registers the Kilo CLI server as a kernel/service (not config-sync or tool-gateway)", async () => {
+		const { kernel } = await boot();
+		await eventually(() => expect(serviceStatus(kernel)).toBe("ready"));
+
+		const keys = Object.keys(
+			kernel.kernelSdk.domainObjects.get(KernelServices)!.getState().services,
+		);
+		expect(keys).toEqual([SERVER_SERVICE_KEY]);
+	});
+
+	it("waits for environmentReady, then runs config sync and tool gateway before spawning Kilo or connecting", async () => {
+		let releaseEnv!: () => void;
+		const environmentReady = new Promise<void>((resolve) => {
+			releaseEnv = resolve;
+		});
+		const contributor = serverEnvContributor("acme.runtime", { FROM_PLUGIN: "1" });
+		const { kernel, server, storage } = await boot([contributor.registration], {
+			showWindow: false,
+			environmentReady,
+		});
+
+		const connecting = serverOf(kernel).methods.connect(undefined);
+		await kernel.flush();
+		expect(server.spawns).toHaveLength(0);
+		expect(server.endpoints).toHaveLength(0);
+
+		releaseEnv();
+
+		await expect(connecting).resolves.toEqual(CONNECTION);
+		await eventually(() => expect(serviceStatus(kernel)).toBe("ready"));
+		expect(server.spawns[0]).toEqual({ FROM_PLUGIN: "1" });
+		expect(server.endpoints[0]).toMatchObject({
+			url: expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/),
+			token: expect.any(String),
+		});
+		const config = await readJsonc(path.join(storage, CONFIG_FILE));
+		expect(config).toMatchObject({
+			permission: { suggest: "deny" },
+			mcp: { desktop: { enabled: true } },
+		});
+	});
+
+	it("stops cleanly when quit happens before environmentReady settles and rejects pending connect()", async () => {
+		const environmentReady = new Promise<void>(() => {});
+		const { kernel, server } = await boot([], { showWindow: false, environmentReady });
+
+		const connecting = serverOf(kernel).methods.connect(undefined);
+		await kernel.flush();
+
+		await expect(kernel.stop()).resolves.toBeUndefined();
+		await expect(connecting).rejects.toMatchObject({ code: "UNAVAILABLE" });
+		expect(server.spawns).toHaveLength(0);
+		expect(server.endpoints).toHaveLength(0);
 	});
 });
 
@@ -384,7 +439,7 @@ describe("MCP servers", () => {
 		let entry: McpServerEntry | undefined = { type: "local", command: ["x"] };
 		let notify = () => {};
 		const { kernel, server, storage } = await boot([
-			testPlugin("acme.dynamic", { entry: { activate: () => {} } }),
+			testPlugin("acme.dynamic", { entry: { register: () => {} } }),
 		]);
 		await eventually(() => expect(serviceStatus(kernel)).toBe("ready"));
 		const contribution = kernel.sdkFor("acme.dynamic").extensions.add(
@@ -430,7 +485,7 @@ describe("agent extensions", () => {
 			testPlugin("acme.switch", {
 				manifest: { contextKeys: [{ id: "flag:*", scope: "global" }] },
 				entry: {
-					activate: (sdk) => {
+					register: (sdk) => {
 						switchSdk = sdk;
 						sdk.context.set("flag:notebook", true);
 					},
@@ -551,7 +606,7 @@ describe("agent extensions", () => {
 		const root = await tempDir();
 		await writeFile(path.join(root, "plugin.js"), "export default {};\n");
 		const { kernel, storage } = await boot([
-			testPlugin("acme.dynamic", { entry: { activate: () => {} } }),
+			testPlugin("acme.dynamic", { entry: { register: () => {} } }),
 		]);
 		await eventually(() => expect(serviceStatus(kernel)).toBe("ready"));
 		const file = path.join(storage, "agent/runtime/kilo-plugins/anaconda-extra.js");

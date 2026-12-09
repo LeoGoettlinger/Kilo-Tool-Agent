@@ -23,7 +23,7 @@ export type ChatMainOptions = HtmlRenderOptions;
  */
 export function createChatMainEntry(options: ChatMainOptions = {}): PluginEntry {
 	return definePlugin({
-		activate(sdk) {
+		register(sdk) {
 			activateAutoApprove(sdk);
 			activatePromptQueues(sdk);
 			activateDrafts(sdk);

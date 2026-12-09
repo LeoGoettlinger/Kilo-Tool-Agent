@@ -1,6 +1,10 @@
 import type { FC, ReactNode } from "react";
 import { ArrowDownToLineIcon, ArrowUpIcon, FolderIcon, GitForkIcon } from "lucide-react";
 
+import type { DomainObjectState } from "@kilo-desktop/kernel";
+import { useDomainObjectState } from "@kilo-desktop/kernel/web";
+import { Workspaces } from "@kilo-desktop/plugin-work-sessions/contracts";
+
 import type { ComposerUsageView } from "../usage/session-model-usage";
 import { useComposerUsageView } from "../usage/use-session-model-usage";
 import { ComposerContext as ComposerUsage } from "../usage/composer-context";
@@ -34,10 +38,11 @@ export const ComposerSessionMode: FC<{ isWorktree: boolean; name?: string | unde
 		<span
 			data-qa-id="kilo-composer-session-mode"
 			aria-label={`Session mode ${label}`}
+			title={label}
 			className="text-foreground/70 flex h-7 min-w-0 items-center gap-1.5 text-xs"
 		>
 			<Icon className="text-foreground/40 size-3 shrink-0" aria-hidden />
-			<span>{label}</span>
+			<span className="truncate">{label}</span>
 		</span>
 	);
 };
@@ -50,9 +55,14 @@ export const ComposerSessionMode: FC<{ isWorktree: boolean; name?: string | unde
  */
 export const ComposerFooter: FC = () => {
 	const view = useComposerUsageView();
-	const { directory, workspaceFolders } = useComposerContext();
+	const { directory, workspaceId } = useComposerContext();
+	const workspace = useDomainObjectState(
+		Workspaces,
+		(state: DomainObjectState<typeof Workspaces>) =>
+			state.workspaces.find((candidate) => candidate.id === workspaceId),
+	);
 	const workspaceDirectory =
-		workspaceFolders.find((folder) => folder.isPrimary)?.path ?? workspaceFolders[0]?.path;
+		workspace?.folders.find((folder) => folder.isPrimary)?.path ?? workspace?.folders[0]?.path;
 	const isWorktree =
 		workspaceDirectory !== undefined && directory !== null && directory !== workspaceDirectory;
 

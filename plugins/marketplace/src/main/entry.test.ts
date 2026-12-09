@@ -30,6 +30,7 @@ const connection = {
 	password: "secret",
 	version: "1",
 	globalDirectory: "/runtime",
+	gatewayOrigin: "https://api.kilo.ai",
 };
 
 const demo: Workspace = {
@@ -76,11 +77,11 @@ const core = (connect: () => typeof connection): PluginRegistration => ({
 	manifest: coreManifest,
 	definitions: CORE_DEFINITIONS,
 	entry: definePlugin({
-		activate(sdk) {
-			sdk.domainObjects.provide(KiloServer, {
-				initialState: { status: "ready" },
+		register(sdk) {
+			sdk.domainObjects.provide(KiloServer, () => ({
+				initialState: { status: "ready" as const },
 				methods: { connect, restart: unused, disposeInstance: unused, userConfigFile: unused },
-			});
+			}));
 		},
 	}),
 });
@@ -89,11 +90,11 @@ const workSessions: PluginRegistration = {
 	manifest: workSessionsManifest,
 	definitions: WORK_SESSIONS_DEFINITIONS,
 	entry: definePlugin({
-		activate(sdk) {
-			sdk.domainObjects.provide(Workspaces, {
+		register(sdk) {
+			sdk.domainObjects.provide(Workspaces, () => ({
 				initialState: { workspaces: [demo], activeId: null, unavailableFolderIds: [] },
 				methods: new Proxy({}, { get: () => unused }) as never,
-			});
+			}));
 		},
 	}),
 };
@@ -117,7 +118,7 @@ const mcpContributor = testPlugin("acme.mcps", {
 		},
 	},
 	entry: definePlugin({
-		activate(sdk) {
+		register(sdk) {
 			sdk.extensions.implement(McpServer, "dynamic-mcp", {
 				read: () => ({ type: "remote", url: "https://example.com/mcp" }),
 			});

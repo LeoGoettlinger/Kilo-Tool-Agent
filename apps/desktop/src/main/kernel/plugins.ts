@@ -21,6 +21,8 @@ import localInferenceManifest from "@kilo-desktop/plugin-local-inference/plugin.
 import { localInferenceMainEntry } from "@kilo-desktop/plugin-local-inference/main";
 import marketplaceManifest from "@kilo-desktop/plugin-marketplace/plugin.json";
 import { marketplaceMainEntry } from "@kilo-desktop/plugin-marketplace/main";
+import nvidiaManifest from "@kilo-desktop/plugin-nvidia/plugin.json";
+import { nvidiaMainEntry } from "@kilo-desktop/plugin-nvidia/main";
 import notebookManifest from "@kilo-desktop/plugin-notebook/plugin.json";
 import { notebookMainEntry } from "@kilo-desktop/plugin-notebook/main";
 import shellManifest from "@kilo-desktop/plugin-shell/plugin.json";
@@ -47,6 +49,7 @@ export const MAIN_ENTRIES: Readonly<Record<string, PluginEntry>> = {
 	[localInferenceManifest.id]: localInferenceMainEntry,
 	[environmentsManifest.id]: environmentsMainEntry,
 	[anacondaManifest.id]: anacondaMainEntry,
+	[nvidiaManifest.id]: nvidiaMainEntry,
 	[boardManifest.id]: boardMainEntry,
 };
 

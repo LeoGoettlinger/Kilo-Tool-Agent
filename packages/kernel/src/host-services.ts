@@ -138,12 +138,12 @@ export interface PluginAssets {
 }
 
 /** Resolves once the process environment is complete (see `PluginEnvironment`). */
-export function environmentReady(sdk: PluginSdk): Promise<void> {
+export function environmentReady(sdk: Pick<PluginSdk, "process" | "host">): Promise<void> {
 	return mainHost(sdk).environment?.ready() ?? Promise.resolve();
 }
 
 /** Typed access to the main-process host services of a plugin's sdk. */
-export function mainHost(sdk: PluginSdk): MainHostServices {
+export function mainHost(sdk: Pick<PluginSdk, "process" | "host">): MainHostServices {
 	if (sdk.process !== "main") {
 		throw new KernelError("UNAVAILABLE", "Host services are only available in the main process.");
 	}

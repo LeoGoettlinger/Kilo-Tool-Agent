@@ -55,6 +55,11 @@ type FileDocumentAction =
 			readonly file: FileReadResult;
 			readonly workspaceDirectory: string;
 	  }
+	| {
+			readonly type: "relocated";
+			readonly workspaceDirectory: string;
+			readonly relativePath: string;
+	  }
 	| { readonly type: "open-failed"; readonly message: string }
 	| { readonly type: "draft-changed"; readonly contents: string }
 	| { readonly type: "save-started" }
@@ -148,6 +153,18 @@ function fileDocumentReducer(
 			// and must not re-scroll to the original navigation target.
 			return {
 				...openedState(state, action.file, action.workspaceDirectory, false),
+				revealLine: undefined,
+				revealColumn: undefined,
+			};
+		case "relocated":
+			// The file was renamed on disk: same contents, so the draft, its
+			// revision and the editor's document all carry over to the new path.
+			return {
+				...state,
+				selectedPath: action.relativePath,
+				workspaceDirectory: action.workspaceDirectory,
+				loading: false,
+				error: null,
 				revealLine: undefined,
 				revealColumn: undefined,
 			};
@@ -364,6 +381,11 @@ export function useFileSession({
 		openRequestRef.current += 1;
 		dispatch({ type: "reset" });
 	};
+	/** Follows a rename of the open file; an open still in flight is superseded. */
+	const relocate = (target: { workspaceDirectory: string; relativePath: string }) => {
+		openRequestRef.current += 1;
+		dispatch({ type: "relocated", ...target });
+	};
 
 	return {
 		...state,
@@ -376,5 +398,6 @@ export function useFileSession({
 		discard,
 		setRenderMarkdown,
 		reset,
+		relocate,
 	};
 }

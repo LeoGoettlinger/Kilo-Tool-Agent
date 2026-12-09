@@ -9,6 +9,7 @@ import { useLatestRef } from "@kilo-desktop/ui/hooks/use-latest-ref";
 import { PromptQueues } from "../../contracts";
 import { KiloAttachmentAdapter } from "./attachment-adapter";
 import { createChatBackend, type ChatBackendOptions } from "./chat-backend";
+import { handleFailedEdit } from "./failed-edit";
 import { createFirstPromptHandover, type UnsentMessage } from "./first-prompt-handover";
 import { createMainPromptQueue } from "./main-prompt-queue";
 import type { QueuePromptOptions } from "./queued-prompt";
@@ -158,10 +159,15 @@ export function useChatRuntime(options: ChatRuntimeOptions): AssistantRuntime {
 		},
 		messageQueue: {
 			cancelBehavior: "pause",
+			// Also gives every real thread extras, which the composer input tells
+			// assistant-ui's empty placeholder thread apart by.
 			userControls: true,
 			create: createQueue,
 		},
 		adapters,
+		onError: (error) => {
+			handleFailedEdit(error);
+		},
 	});
 	useEffect(
 		() => (handover ? followDraft(runtime, (message) => handover.noteDraft(message)) : undefined),

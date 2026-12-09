@@ -225,7 +225,7 @@ function branchPickerPlugin() {
 				},
 			},
 			web: {
-				activate(sdk: PluginSdk) {
+				register(sdk: PluginSdk) {
 					sdk.extensions.implement(
 						NewWorkSessionOption,
 						"branch",
@@ -324,7 +324,7 @@ function setupOptionPlugin() {
 				},
 			},
 			web: {
-				activate(sdk: PluginSdk) {
+				register(sdk: PluginSdk) {
 					sdk.extensions.implement(
 						NewWorkSessionOption,
 						"setup",

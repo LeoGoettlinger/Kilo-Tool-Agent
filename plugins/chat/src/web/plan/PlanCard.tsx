@@ -90,7 +90,7 @@ export const PlanCard: FC<PlanCardProps> = memo(({ projection }) => {
 				</span>
 				{isWriting ? (
 					<h3
-						className="shimmer text-foreground/40 min-w-0 flex-1 text-sm font-medium motion-reduce:animate-none"
+						className="shimmer text-foreground/40 min-w-0 flex-1 text-sm font-medium"
 						data-qa-id="kilo-plan-writing"
 						role="status"
 						aria-label="Writing plan"

@@ -1,4 +1,10 @@
-import { definePlugin, KernelError, mainHost, type PluginSdk } from "@kilo-desktop/kernel";
+import {
+	definePlugin,
+	KernelError,
+	mainHost,
+	type DomainObjectContext,
+	type PluginSdk,
+} from "@kilo-desktop/kernel";
 import { WorkSessions, type WorkSession } from "@kilo-desktop/plugin-work-sessions/contracts";
 import { z } from "zod";
 
@@ -67,7 +73,7 @@ export interface BoardMainOptions {
  */
 export function createBoardMainEntry(options: BoardMainOptions = {}) {
 	return definePlugin({
-		async activate(sdk) {
+		async register(sdk) {
 			const store = mainHost(sdk).storage.kv<PersistedBoard>({
 				namespace: "board",
 				defaults: { version: 1, state: DEFAULT_BOARD, importedFromOrigin: false },
@@ -114,50 +120,75 @@ export function createBoardMainEntry(options: BoardMainOptions = {}) {
 			}
 
 			let revision = 0;
-			const board = sdk.domainObjects.provide(Board, {
-				initialState: { board: read(), revision },
-				methods: {
-					place: ({ sessionId, columnId, index }) => {
-						const before = readWithColumn(columnId);
-						return commit(before, placeSession(before, sessionId, columnId, index));
+			let boardCtx: DomainObjectContext<typeof Board> | undefined;
+			sdk.domainObjects.provide(Board, (ctx) => {
+				boardCtx = ctx;
+				return {
+					initialState: { board: read(), revision },
+					methods: {
+						place: ({ sessionId, columnId, index }) => {
+							const before = readWithColumn(columnId);
+							return commit(before, placeSession(before, sessionId, columnId, index));
+						},
+						remove: ({ sessionId }) => {
+							const before = read();
+							return commit(before, removeSession(before, sessionId));
+						},
+						clear: () => {
+							const before = read();
+							return commit(before, clearBoard(before));
+						},
+						addColumn: ({ columnId, label }) => {
+							const before = read();
+							if (before.columns.some((column) => column.id === columnId)) {
+								throw new KernelError("VALIDATION", "That column already exists.");
+							}
+							if (before.columns.length >= BOARD_MAX_COLUMNS) {
+								throw new KernelError(
+									"BUSINESS",
+									`A board can have at most ${BOARD_MAX_COLUMNS} columns.`,
+								);
+							}
+							return commit(before, addColumn(before, columnId, label));
+						},
+						renameColumn: ({ columnId, label }) => {
+							const before = readWithColumn(columnId);
+							return commit(before, renameColumn(before, columnId, label));
+						},
+						moveColumn: ({ columnId, index }) => {
+							const before = readWithColumn(columnId);
+							return commit(before, moveColumn(before, columnId, index));
+						},
+						deleteColumn: ({ columnId }) => {
+							const before = readWithColumn(columnId);
+							if (before.columns.length === 1) {
+								throw new KernelError("BUSINESS", "A board needs at least one column.");
+							}
+							return commit(before, deleteColumn(before, columnId));
+						},
 					},
-					remove: ({ sessionId }) => {
-						const before = read();
-						return commit(before, removeSession(before, sessionId));
+					start() {
+						const stops: (() => void)[] = [];
+						ctx.domainObjects.track(WorkSessions, {
+							added(workSessions) {
+								adoptChatCards(workSessions.getState().workSessions);
+								stops.push(
+									workSessions.subscribe((state) => adoptChatCards(state.workSessions)),
+									workSessions.on("deleted", ({ workSession }) => {
+										const before = read();
+										commit(before, removeSession(before, workSession.id));
+									}),
+								);
+							},
+							removed() {
+								for (const stop of stops.splice(0)) stop();
+							},
+						});
+						ctx.onDispose(() => {
+							for (const stop of stops.splice(0)) stop();
+						});
 					},
-					clear: () => {
-						const before = read();
-						return commit(before, clearBoard(before));
-					},
-					addColumn: ({ columnId, label }) => {
-						const before = read();
-						if (before.columns.some((column) => column.id === columnId)) {
-							throw new KernelError("VALIDATION", "That column already exists.");
-						}
-						if (before.columns.length >= BOARD_MAX_COLUMNS) {
-							throw new KernelError(
-								"BUSINESS",
-								`A board can have at most ${BOARD_MAX_COLUMNS} columns.`,
-							);
-						}
-						return commit(before, addColumn(before, columnId, label));
-					},
-					renameColumn: ({ columnId, label }) => {
-						const before = readWithColumn(columnId);
-						return commit(before, renameColumn(before, columnId, label));
-					},
-					moveColumn: ({ columnId, index }) => {
-						const before = readWithColumn(columnId);
-						return commit(before, moveColumn(before, columnId, index));
-					},
-					deleteColumn: ({ columnId }) => {
-						const before = readWithColumn(columnId);
-						if (before.columns.length === 1) {
-							throw new KernelError("BUSINESS", "A board needs at least one column.");
-						}
-						return commit(before, deleteColumn(before, columnId));
-					},
-				},
+				};
 			});
 
 			function readWithColumn(columnId: string): BoardState {
@@ -179,7 +210,7 @@ export function createBoardMainEntry(options: BoardMainOptions = {}) {
 					throw new KernelError("BUSINESS", "Could not save the board. Please try again.");
 				}
 				revision += 1;
-				board.setState({ board: parsed.data, revision });
+				boardCtx!.setState({ board: parsed.data, revision });
 				return revision;
 			}
 			function adoptChatCards(workSessions: readonly WorkSession[]): void {
@@ -196,26 +227,6 @@ export function createBoardMainEntry(options: BoardMainOptions = {}) {
 				}
 				if (Object.keys(renames).length > 0) commit(before, renameSessions(before, renames));
 			}
-
-			const stops: (() => void)[] = [];
-			sdk.domainObjects.track(WorkSessions, {
-				added(workSessions) {
-					adoptChatCards(workSessions.getState().workSessions);
-					stops.push(
-						workSessions.subscribe((state) => adoptChatCards(state.workSessions)),
-						workSessions.on("deleted", ({ workSession }) => {
-							const before = read();
-							commit(before, removeSession(before, workSession.id));
-						}),
-					);
-				},
-				removed() {
-					for (const stop of stops.splice(0)) stop();
-				},
-			});
-			sdk.onDispose(() => {
-				for (const stop of stops.splice(0)) stop();
-			});
 
 			/** A board saved elsewhere: null when there's none or it's invalid, `retry` when unreadable now. */
 			async function readStored(

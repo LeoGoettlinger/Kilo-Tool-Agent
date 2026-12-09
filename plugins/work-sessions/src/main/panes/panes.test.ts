@@ -338,7 +338,7 @@ describe("pane telemetry", () => {
 		const sink = testPlugin("test.sink", {
 			manifest: { contributes: { extensions: { "kernel/telemetry-sink": [{ id: "sink" }] } } },
 			entry: {
-				activate: (sdk) => {
+				register: (sdk) => {
 					sdk.extensions.implement(KernelTelemetrySink, "sink", {
 						deliver: (envelope) => void delivered.push(envelope),
 					});
@@ -346,10 +346,10 @@ describe("pane telemetry", () => {
 			},
 		});
 		const booted = await bootWorkSessions({ plugins: [contributor, sink] });
-		booted.kernel.kernelSdk.domainObjects.provide(KernelDataCollection, {
+		booted.kernel.kernelSdk.domainObjects.provide(KernelDataCollection, () => ({
 			initialState: { choice: true, allowed: true, installationId: "i", environment: "stable" },
 			methods: { setChoice: () => {} },
-		});
+		}));
 		const { id } = await booted.workSessions.methods.create({});
 
 		const pane = await booted.panes.methods.open({

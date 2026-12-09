@@ -12,7 +12,6 @@ import { WORK_SESSIONS_DEFINITIONS } from "@kilo-desktop/plugin-work-sessions/co
 
 import manifest from "../../plugin.json";
 import {
-	IMPORT_SERVICE_KEY,
 	LlamaRuntime,
 	LOCAL_AI_PROVIDER_ID,
 	LOCAL_INFERENCE_DEFINITIONS,
@@ -22,6 +21,7 @@ import {
 	LOCAL_MODEL_SERVER_SETTINGS_SECTION,
 	LocalModels,
 	MODEL_CATALOG_FLAG,
+	MODEL_INSTALL_DEEP_LINK,
 	MODEL_LOADING_STATUS_ITEM,
 	ModelCatalogPoint,
 	ModelServer,
@@ -61,8 +61,8 @@ describe("kilo.local-inference manifest", () => {
 		expect(LlamaRuntime.id).toBe("kilo.local-inference/llama-runtime");
 	});
 
-	it("keeps origin's services, AI provider, settings section, deep link, flag and events", () => {
-		expect(keys("kernel/service")).toEqual([ROUTER_SERVICE_KEY, IMPORT_SERVICE_KEY]);
+	it("keeps origin's router service, AI provider, settings section, deep link, flag and events", () => {
+		expect(keys("kernel/service")).toEqual([ROUTER_SERVICE_KEY]);
 		expect(contributions("kilo.core/ai-provider")).toEqual([
 			{ id: LOCAL_MODEL_SERVER_CONTRIBUTION, aiProviderId: LOCAL_AI_PROVIDER_ID },
 		]);
@@ -77,11 +77,13 @@ describe("kilo.local-inference manifest", () => {
 			LOCAL_MODEL_SERVER_SETTINGS_SECTION,
 		]);
 		expect(contributions("kilo.shell/deep-link")).toEqual([
-			expect.objectContaining({
-				host: "model-catalog",
-				path: "/settings/local-model-server",
-				pathParam: "catalogModel",
-			}),
+			{
+				id: MODEL_INSTALL_DEEP_LINK.id,
+				host: MODEL_INSTALL_DEEP_LINK.host,
+				path: `/settings/${LOCAL_MODEL_SERVER_SETTINGS_SECTION}`,
+				pathParam: MODEL_INSTALL_DEEP_LINK.pathParam,
+				query: [...MODEL_INSTALL_DEEP_LINK.query],
+			},
 		]);
 		expect(contributions("kilo.shell/status-bar-item")).toEqual([
 			expect.objectContaining({ id: MODEL_LOADING_STATUS_ITEM, kind: "view" }),

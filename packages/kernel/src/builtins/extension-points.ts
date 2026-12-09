@@ -51,22 +51,45 @@ export const KernelCommand = defineExtensionPoint({
 	id: "kernel/command",
 	kind: "additive",
 	description: "A named user action.",
-	metadata: z.object({
-		title: z.string(),
-		/** The heading commands are grouped under (Settings → Shortcuts, the palette). */
-		category: z.string().optional(),
-		/** Position within the category; lower first. */
-		order: z.number().optional(),
-		icon: z.string().optional(),
-		keybinding: keybindingSpec.optional(),
-		palette: z.boolean().default(true),
-		repeatable: z.boolean().default(false),
-		/**
-		 * The owner handles the key itself (Enter in the composer): the shortcut
-		 * is listed, never captured or dispatched, and contests no other binding.
-		 */
-		handledLocally: z.boolean().default(false),
-	}),
+	metadata: z
+		.object({
+			title: z.string(),
+			/** The heading commands are grouped under (Settings → Shortcuts, the palette). */
+			category: z.string().optional(),
+			/** Position within the category; lower first. */
+			order: z.number().optional(),
+			icon: z.string().optional(),
+			keybinding: keybindingSpec.optional(),
+			palette: z.boolean().default(true),
+			repeatable: z.boolean().default(false),
+			/**
+			 * The owner handles the key itself (Enter in the composer): the shortcut
+			 * is listed, never captured or dispatched, and contests no other binding.
+			 */
+			handledLocally: z.boolean().default(false),
+			/**
+			 * A locally handled command's supported keys, the default among them:
+			 * Settings → Shortcuts lets the user pick one, stored as the override.
+			 */
+			keybindingChoices: z.array(singleKeybinding).min(2).optional(),
+			/**
+			 * Another locally handled command whose pick this one mirrors: it takes
+			 * its own `keybindingChoices` entry at the same position (send on ⌘↩
+			 * makes new line ↩). Nothing is stored for it.
+			 */
+			keybindingFollows: z.string().optional(),
+		})
+		.superRefine((metadata, context) => {
+			if ((metadata.keybindingChoices || metadata.keybindingFollows) && !metadata.handledLocally) {
+				context.addIssue({
+					code: "custom",
+					message: "keybindingChoices and keybindingFollows need handledLocally",
+				});
+			}
+			if (metadata.keybindingFollows && !metadata.keybindingChoices) {
+				context.addIssue({ code: "custom", message: "keybindingFollows needs keybindingChoices" });
+			}
+		}),
 	implementation: implementation<CommandHandler>("any"),
 });
 

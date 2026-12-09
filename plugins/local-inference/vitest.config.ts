@@ -40,6 +40,8 @@ export default defineConfig({
 				// Pre-bundle dependencies reached by the mounted settings UI. Discovering
 				// one mid-run reloads the browser tester iframe and can strand Vitest.
 				optimizeDeps: {
+					entries: ["src/web/**/*.browser.test.tsx", "src/test/setup.ts"],
+					holdUntilCrawlEnd: true,
 					include: [
 						"react",
 						"react-dom",

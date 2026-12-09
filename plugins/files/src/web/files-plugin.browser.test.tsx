@@ -91,6 +91,26 @@ describe("the Files pane kind", () => {
 		});
 	});
 
+	it("scopes its open-files rename subscription to the files pane-kind contribution", async () => {
+		const host = await bootFilesHost({ documents: documents() });
+		const subscriptions = host.renderer.domainObjects.subscriptions();
+
+		expect(subscriptions.filter((sub) => sub.subscriber.kind === "plugin")).toEqual([]);
+		expect(subscriptions.filter((sub) => sub.domainId === "kilo.files/open-files")).toEqual([
+			{
+				domainId: "kilo.files/open-files",
+				subscriber: {
+					kind: "contribution",
+					id: FILES_PANE_KIND,
+					pointId: PaneKind.id,
+					pluginId: "kilo.files",
+				},
+				state: false,
+				events: ["moved"],
+			},
+		]);
+	});
+
 	it("shows a file kilo.work-sessions opened as an object, from its absolute path", async () => {
 		const read = vi.fn(documents().read!);
 		const host = await bootFilesHost({

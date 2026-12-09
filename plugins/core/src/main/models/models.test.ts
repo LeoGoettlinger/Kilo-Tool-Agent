@@ -56,10 +56,12 @@ const SIGNED_OUT: AccountState = {
 	signedIn: false,
 	profile: null,
 	profileError: null,
+	signInExpired: false,
 	deviceSignIn: { status: "idle" },
 	organizationError: null,
 	refreshing: false,
 	switchingOrganization: false,
+	signOutError: null,
 };
 
 function signedIn(currentOrgId: string | null): AccountState {
@@ -103,9 +105,9 @@ async function bootModels(options: BootOptions = {}) {
 		manifest,
 		definitions: CORE_DEFINITIONS,
 		entry: definePlugin({
-			async activate(sdk) {
+			async register(sdk) {
 				if (!options.withoutServer) {
-					server = sdk.domainObjects.provide(KiloServer, {
+					server = sdk.domainObjects.provide(KiloServer, () => ({
 						initialState: { status: options.serverStatus ?? "ready" },
 						methods: {
 							connect: () => {
@@ -116,17 +118,19 @@ async function bootModels(options: BootOptions = {}) {
 									password: `pw-${connections.length}`,
 									version: "7.8.27",
 									globalDirectory: "/home",
+									gatewayOrigin: "https://api.kilo.ai",
 								};
 							},
 							restart: () => undefined,
 							disposeInstance: () => undefined,
 							userConfigFile: () => ({ path: "/home/.config/kilo/kilo.json", exists: false }),
 						},
-					});
+					}));
 				}
 				if (options.account) {
-					account = sdk.domainObjects.provide(KiloAccount, {
-						initialState: options.account,
+					const initialAccount = options.account;
+					account = sdk.domainObjects.provide(KiloAccount, () => ({
+						initialState: initialAccount,
 						methods: {
 							signIn: () => ({ signedIn: true }),
 							cancelSignIn: () => undefined,
@@ -134,7 +138,7 @@ async function bootModels(options: BootOptions = {}) {
 							refresh: () => undefined,
 							setOrganization: () => undefined,
 						},
-					});
+					}));
 				}
 				await activateModels(sdk, {
 					createClient,
@@ -152,7 +156,7 @@ async function bootModels(options: BootOptions = {}) {
 			},
 		},
 		entry: definePlugin({
-			activate(sdk) {
+			register(sdk) {
 				sdk.extensions.implement(AiProviderPoint, "local", { read: () => undefined });
 			},
 		}),
@@ -757,6 +761,9 @@ describe("AI provider mutations", () => {
 
 		for (const call of [
 			() => asOther.methods.connectAiProvider({ aiProviderId: "openai", apiKey: "sk" }),
+			() => asOther.methods.authorizeAiProviderOAuth({ aiProviderId: "openai", method: 0 }),
+			() => asOther.methods.completeAiProviderOAuth({ aiProviderId: "openai", method: 0 }),
+			() => asOther.methods.cancelAiProviderOAuth({ aiProviderId: "openai" }),
 			() => asOther.methods.disconnectAiProvider({ aiProviderId: "openai" }),
 			() => asOther.methods.saveCustomAiProvider(custom),
 			() => asOther.methods.customAiProvider({ aiProviderId: "vllm" }),
@@ -765,6 +772,89 @@ describe("AI provider mutations", () => {
 			await expect(call()).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
 		}
 		expect(fake.calls.order).toEqual([]);
+	});
+
+	it("connects a provider with trimmed metadata and runs OAuth authorize, complete, and cancel", async () => {
+		const { asShell, fake, readsSettled, models } = await bootModels();
+		await readsSettled(1);
+
+		await asShell.methods.connectAiProvider({
+			aiProviderId: "azure",
+			apiKey: " sk-az ",
+			metadata: { resourceName: " my-res ", empty: "   " },
+		});
+		expect(fake.calls.set).toEqual([
+			{ aiProviderId: "azure", key: "sk-az", metadata: { resourceName: "my-res" } },
+		]);
+
+		fake.authMethods = {
+			openai: [
+				{ type: "oauth", label: "ChatGPT Pro/Plus (browser)" },
+				{ type: "api", label: "Manually enter API Key" },
+			],
+		};
+		const auth = await asShell.methods.authorizeAiProviderOAuth({
+			aiProviderId: "openai",
+			method: 0,
+			inputs: { deploymentType: " github.com " },
+		});
+		expect(auth).toEqual(fake.oauthAuthorization);
+		expect(fake.calls.oauthAuthorize).toEqual([
+			{ aiProviderId: "openai", method: 0, inputs: { deploymentType: "github.com" } },
+		]);
+
+		fake.list = {
+			all: [kilo, anthropic, { id: "openai", name: "OpenAI", source: "custom", models: {} }],
+			connected: ["kilo", "anthropic", "openai"],
+		};
+		await asShell.methods.completeAiProviderOAuth({
+			aiProviderId: "openai",
+			method: 0,
+			code: " abc123 ",
+		});
+		expect(fake.calls.oauthComplete).toEqual([
+			{ aiProviderId: "openai", method: 0, code: "abc123" },
+		]);
+		expect(models.getState().aiProviders.openai).toMatchObject({
+			connected: true,
+			source: "oauth",
+			canDisconnect: true,
+		});
+
+		fake.oauthCompleteGate = new Promise<void>(() => undefined);
+		const pending = asShell.methods.completeAiProviderOAuth({ aiProviderId: "openai", method: 0 });
+		await vi.waitFor(() => expect(fake.calls.oauthComplete).toHaveLength(2));
+		await asShell.methods.cancelAiProviderOAuth({ aiProviderId: "openai" });
+		await expect(pending).rejects.toMatchObject({
+			code: "BUSINESS",
+			message: "Authorization cancelled.",
+		});
+	});
+
+	it("surfaces server OAuth error messages as BUSINESS errors across the kernel boundary", async () => {
+		const { asShell, fake, readsSettled } = await bootModels();
+		await readsSettled(1);
+
+		fake.oauthAuthorizeError = new Error("Enterprise hostname is invalid.");
+		await expect(
+			asShell.methods.authorizeAiProviderOAuth({ aiProviderId: "github-copilot", method: 0 }),
+		).rejects.toMatchObject({
+			code: "BUSINESS",
+			message: "Enterprise hostname is invalid.",
+		});
+		delete fake.oauthAuthorizeError;
+
+		fake.oauthCompleteError = new Error("Invalid authorization code.");
+		await expect(
+			asShell.methods.completeAiProviderOAuth({
+				aiProviderId: "github-copilot",
+				method: 0,
+				code: "bad",
+			}),
+		).rejects.toMatchObject({
+			code: "BUSINESS",
+			message: "Invalid authorization code.",
+		});
 	});
 
 	it("says which environment variables are set", async () => {

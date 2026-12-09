@@ -8,6 +8,7 @@ import {
 
 interface PreviewFileLinkContext {
 	readonly onOpenFile: (relativePath: string) => void;
+	readonly workSessionId?: string;
 }
 
 function PreviewFileLink({
@@ -22,6 +23,9 @@ function PreviewFileLink({
 			{...props}
 			fileTarget={fileTarget}
 			onOpenFile={(file) => linkContext.onOpenFile(file.relativePath)}
+			{...(linkContext.workSessionId
+				? { resourceMenu: { workSessionId: linkContext.workSessionId } }
+				: {})}
 			{...(parentSuffix ? { parentSuffix } : {})}
 		/>
 	);
@@ -31,15 +35,20 @@ export function createFilesPreviewMarkdownExtension({
 	workspaceDirectory,
 	relativePath,
 	onOpenFile,
+	workSessionId,
 }: {
 	readonly workspaceDirectory: string;
 	readonly relativePath: string;
 	readonly onOpenFile: (relativePath: string) => void;
+	readonly workSessionId?: string;
 }): MarkdownRendererExtension {
 	return createFileMarkdownExtension({
 		workspaceFolders: [{ path: workspaceDirectory, isPrimary: true }],
 		relativeTo: relativePath,
-		linkContext: { onOpenFile },
+		linkContext: {
+			onOpenFile,
+			...(workSessionId ? { workSessionId } : {}),
+		},
 		Link: PreviewFileLink,
 	});
 }

@@ -19,7 +19,10 @@ export interface ToolCallView extends Omit<ToolCallProps, "result" | "isError"> 
 export type ToolCallComponent = FunctionComponent<ToolCallView>;
 
 /** The transcript's tool-call part as renderers see it: kilo.chat's shape, nothing of assistant-ui's runtime. */
-export function toToolCallProps(part: ToolCallMessagePartProps): ToolCallProps {
+export function toToolCallProps(
+	part: ToolCallMessagePartProps,
+	status: ToolCallProps["status"] = part.status,
+): ToolCallProps {
 	return {
 		toolCallId: part.toolCallId,
 		toolName: part.toolName,
@@ -27,6 +30,6 @@ export function toToolCallProps(part: ToolCallMessagePartProps): ToolCallProps {
 		argsText: part.argsText,
 		...(part.result === undefined ? {} : { result: part.result }),
 		...(part.isError === undefined ? {} : { isError: part.isError }),
-		status: part.status,
+		status,
 	};
 }

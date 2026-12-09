@@ -8,7 +8,11 @@ import {
 	type TextSizeTarget,
 	type ThemeSource,
 } from "@kilo-desktop/ui/themes/theme-tokens";
-import { SettingsPageHeader } from "@kilo-desktop/ui/components/settings-page-header";
+import {
+	SettingsPageHeader,
+	SettingsTarget,
+	useSettingsTarget,
+} from "@kilo-desktop/ui/components/settings-page-header";
 import { Button } from "@kilo-desktop/ui/components/button";
 import {
 	FieldContent,
@@ -55,6 +59,7 @@ export function AppearanceSettings() {
 		appTheme,
 		setAppTheme,
 	} = useAppearance();
+	const themeTarget = useSettingsTarget("kilo.shell/theme");
 
 	return (
 		<div className="flex min-w-0 flex-col gap-6">
@@ -75,6 +80,7 @@ export function AppearanceSettings() {
 					value={source}
 					onValueChange={(value) => setSource(value as ThemeSource)}
 					className="grid grid-cols-3 gap-4"
+					{...themeTarget}
 					data-qa-id="appearance-theme"
 				>
 					{THEME_OPTIONS.map(({ value, label, Icon }) => (
@@ -94,7 +100,7 @@ export function AppearanceSettings() {
 					))}
 				</RadioGroup>
 				<section className="border-border bg-card divide-border min-w-0 divide-y overflow-hidden rounded-lg border">
-					<div>
+					<SettingsTarget setting="kilo.shell/color-theme">
 						<SummaryCard.Row>
 							<SummaryCard.Content>
 								<SummaryCard.Title>
@@ -138,8 +144,8 @@ export function AppearanceSettings() {
 								</Select>
 							</SummaryCard.Actions>
 						</SummaryCard.Row>
-					</div>
-					<div>
+					</SettingsTarget>
+					<SettingsTarget setting="kilo.shell/accent-color">
 						<SummaryCard.Row>
 							<SummaryCard.Content>
 								<SummaryCard.Title id="accent-label">Accent color</SummaryCard.Title>
@@ -161,8 +167,8 @@ export function AppearanceSettings() {
 								/>
 							</SummaryCard.Actions>
 						</SummaryCard.Row>
-					</div>
-					<div>
+					</SettingsTarget>
+					<SettingsTarget setting="kilo.shell/sidebar-vibrancy">
 						<SummaryCard.Row>
 							<SummaryCard.Content>
 								<SummaryCard.Title>
@@ -181,22 +187,22 @@ export function AppearanceSettings() {
 								/>
 							</SummaryCard.Actions>
 						</SummaryCard.Row>
-					</div>
-					<div>
+					</SettingsTarget>
+					<SettingsTarget setting="kilo.shell/interface-text-size">
 						<TextSizeRow
 							target="ui"
 							title="Interface text size"
 							description="Sidebar, menus, and settings."
 						/>
-					</div>
-					<div>
+					</SettingsTarget>
+					<SettingsTarget setting="kilo.shell/chat-text-size">
 						<TextSizeRow
 							target="chat"
 							title="Chat text size"
 							description="Messages, the composer, and tool output."
 						/>
 						<ChatTextPreview />
-					</div>
+					</SettingsTarget>
 				</section>
 			</FieldSet>
 		</div>

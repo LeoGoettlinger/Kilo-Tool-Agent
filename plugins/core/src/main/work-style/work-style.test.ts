@@ -21,6 +21,7 @@ const CONNECTION: ServerConnection = {
 	password: "pw",
 	version: "7.8.27",
 	globalDirectory: "/home",
+	gatewayOrigin: "https://api.kilo.ai",
 };
 
 interface BootOptions {
@@ -38,17 +39,17 @@ async function bootWorkStyle(options: BootOptions = {}) {
 		manifest,
 		definitions: CORE_DEFINITIONS,
 		entry: definePlugin({
-			activate(sdk) {
+			register(sdk) {
 				if (!options.withoutServer) {
-					sdk.domainObjects.provide(KiloServer, {
-						initialState: { status: "ready" },
+					sdk.domainObjects.provide(KiloServer, () => ({
+						initialState: { status: "ready" as const },
 						methods: {
 							connect,
 							restart: () => undefined,
 							disposeInstance: () => undefined,
 							userConfigFile: () => ({ path: "/home/.config/kilo/kilo.json", exists: false }),
 						},
-					});
+					}));
 				}
 				activateWorkStyle(sdk, { createClient });
 			},

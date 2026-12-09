@@ -16,10 +16,10 @@ async function boot(storage = createMemoryStorage("/data/kilo.shell")) {
 		registrations: [{ manifest, definitions: SHELL_DEFINITIONS, entry: shellMainEntry }],
 		hostServices: () => ({ storage }),
 	});
-	kernel.kernelSdk.domainObjects.provide(KernelNativeTheme, {
-		initialState: { source: "system", shouldUseDarkColors: false },
+	kernel.kernelSdk.domainObjects.provide(KernelNativeTheme, () => ({
+		initialState: { source: "system" as const, shouldUseDarkColors: false },
 		methods: { setSource: nativeTheme.setSource, setChrome: nativeTheme.setChrome },
-	});
+	}));
 	await kernel.start();
 	return {
 		kernel,

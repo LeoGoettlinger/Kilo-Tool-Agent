@@ -245,6 +245,58 @@ describe("usePersistedModelSelection", () => {
 		expect(result.current.model).toEqual(defaultModel);
 	});
 
+	it("keeps a saved Kilo model once the Kilo sign-in expired", () => {
+		// An organization whose sign-in Kilo refused lists no Kilo models at all.
+		const expiredCatalog: KiloModelCatalog = { ...catalog, kiloSignInExpired: true };
+		const kiloModel = { providerID: "kilo", modelID: "anthropic/claude-sonnet-4.6" };
+		const preferences: PersistedModelPreferences = {
+			modelSelections: {},
+			preferred: { ...kiloModel, variant: "" },
+			variantSelections: {},
+			recentModels: [],
+			favorites: [],
+		};
+
+		const { result } = renderHook(() =>
+			usePersistedModelSelection(expiredCatalog, undefined, { agent: "code" }, preferences),
+		);
+
+		expect(result.current.model).toEqual(kiloModel);
+	});
+
+	it("still moves off a Kilo model Kilo doesn't offer, onto one it does, once the sign-in expired", () => {
+		// Kilo still lists the organization's models until its server restarts; Auto Free isn't one.
+		const balanced = { providerID: "kilo", modelID: "kilo-auto/balanced" };
+		const orgCatalog: KiloModelCatalog = {
+			...catalog,
+			models: [...catalog.models, { id: "kilo/kilo-auto/balanced", name: "Balanced", ...balanced }],
+			kiloSignInExpired: true,
+		};
+		const preferences: PersistedModelPreferences = {
+			modelSelections: {},
+			preferred: { providerID: "kilo", modelID: "kilo-auto/free", variant: "" },
+			variantSelections: {},
+			recentModels: [],
+			favorites: [],
+		};
+
+		const { result } = renderHook(() =>
+			usePersistedModelSelection(orgCatalog, undefined, { agent: "code" }, preferences),
+		);
+
+		expect(result.current.model).toEqual(balanced);
+	});
+
+	it("starts a new chat on Kilo, not another provider, once the Kilo sign-in expired", () => {
+		const expiredCatalog: KiloModelCatalog = { ...catalog, kiloSignInExpired: true };
+
+		const { result } = renderHook(() =>
+			usePersistedModelSelection(expiredCatalog, undefined, { agent: "code" }),
+		);
+
+		expect(result.current.model?.providerID).toBe("kilo");
+	});
+
 	it("treats a preferred default variant as authoritative", () => {
 		const preferences: PersistedModelPreferences = {
 			modelSelections: { code: alternateModel },
@@ -321,6 +373,112 @@ describe("usePersistedModelSelection", () => {
 		act(() => result.current.setEffort("max"));
 
 		expect(result.current.effort).toBe("max");
+	});
+
+	it("restores saved draft effort before carrying over the current model's effort", () => {
+		const preferences: PersistedModelPreferences = {
+			modelSelections: {},
+			preferred: { ...alternateModel, variant: "low" },
+			variantSelections: { "code/anthropic/claude-sonnet": "high" },
+			recentModels: [],
+			favorites: [],
+		};
+		const remembered: Array<string | undefined> = [];
+		const { result } = renderHook(() =>
+			usePersistedModelSelection(
+				catalog,
+				undefined,
+				{ agent: "code" },
+				preferences,
+				(_agent, _model, effort) => remembered.push(effort),
+			),
+		);
+
+		expect(result.current.effort).toBe("low");
+		act(() => result.current.setModel(defaultModel));
+
+		expect(result.current.effort).toBe("high");
+		act(() => result.current.setModel(alternateModel));
+		expect(result.current.effort).toBe("low");
+		expect(remembered).toEqual(["high", "low"]);
+	});
+
+	it("falls back to carryover if the destination's saved effort is no longer supported", () => {
+		const preferences: PersistedModelPreferences = {
+			modelSelections: {},
+			preferred: { ...alternateModel, variant: "low" },
+			variantSelections: { "code/anthropic/claude-sonnet": "max" },
+			recentModels: [],
+			favorites: [],
+		};
+		const { result } = renderHook(() =>
+			usePersistedModelSelection(catalog, undefined, { agent: "code" }, preferences),
+		);
+
+		act(() => result.current.setModel(defaultModel));
+
+		expect(result.current.effort).toBe("low");
+	});
+
+	it("restores supported per-agent effort when the global preference is stale", () => {
+		const preferences: PersistedModelPreferences = {
+			modelSelections: {},
+			preferred: { ...defaultModel, variant: "max" },
+			variantSelections: { "code/anthropic/claude-sonnet": "low" },
+			recentModels: [],
+			favorites: [],
+		};
+		const remembered: Array<string | undefined> = [];
+		const { result } = renderHook(() =>
+			usePersistedModelSelection(
+				catalog,
+				undefined,
+				{ agent: "code" },
+				preferences,
+				(_agent, _model, effort) => remembered.push(effort),
+			),
+		);
+		act(() => result.current.setModel(alternateModel));
+		act(() => result.current.setEffort("high"));
+		act(() => result.current.setModel(defaultModel));
+
+		expect(result.current.effort).toBe("low");
+		expect(remembered.at(-1)).toBe("low");
+	});
+
+	it.each([
+		{ case: "keeps the saved effort", edit: undefined, expected: "low" },
+		{ case: "remembers an explicit effort edit", edit: "medium", expected: "medium" },
+	])("$case for a catalog fallback model", ({ edit, expected }) => {
+		const thirdModel = { providerID: "anthropic", modelID: "third" };
+		const withThirdModel = {
+			...catalog,
+			models: [
+				...catalog.models,
+				{ ...thirdModel, id: "anthropic/third", name: "Third", efforts: true },
+			],
+		};
+		const { result, rerender } = renderHook(
+			(activeCatalog: KiloModelCatalog) => usePersistedModelSelection(activeCatalog),
+			{ initialProps: withThirdModel },
+		);
+		act(() => result.current.setEffort("low"));
+		act(() => result.current.setModel(alternateModel));
+		act(() => result.current.setEffort("high"));
+		rerender({
+			...withThirdModel,
+			models: withThirdModel.models.filter((entry) => entry.modelID !== alternateModel.modelID),
+		});
+		expect(result.current.model).toEqual(defaultModel);
+
+		if (edit !== undefined) act(() => result.current.setEffort(edit));
+		act(() => result.current.setModel(thirdModel));
+		act(() => result.current.setModel(defaultModel));
+		expect(result.current.effort).toBe(expected);
+
+		rerender(withThirdModel);
+		act(() => result.current.setModel(alternateModel));
+		expect(result.current.effort).toBe("high");
 	});
 
 	it("falls back to the catalog default and applies effort to that model", () => {
@@ -582,6 +740,75 @@ describe("usePersistedModelSelection", () => {
 			expect(after.result.current.model).toEqual(alternateModel);
 			expect(after.result.current.effort).toBe("max");
 		});
+
+		it("restores a chat's effort for a model after switching away and reopening its pane", () => {
+			const chats = new ChatSelections();
+			const render = () =>
+				renderHook(() =>
+					usePersistedModelSelection(
+						catalog,
+						"chat-a",
+						{ agent: "code" },
+						remembering(defaultModel, "medium"),
+						undefined,
+						undefined,
+						{ chats },
+					),
+				);
+			const before = render();
+			act(() =>
+				before.result.current.hydrateThreadModel("chat-a", {
+					agent: "code",
+					model: defaultModel,
+					effort: "high",
+				}),
+			);
+			act(() => before.result.current.setModel(alternateModel));
+			act(() => before.result.current.setEffort("low"));
+			act(() =>
+				before.result.current.hydrateThreadModel("chat-a", {
+					agent: "code",
+					model: alternateModel,
+					effort: "low",
+				}),
+			);
+			before.unmount();
+
+			const { result } = render();
+			act(() => result.current.setModel(defaultModel));
+			expect(result.current.effort).toBe("high");
+			act(() => result.current.setModel(alternateModel));
+			expect(result.current.effort).toBe("low");
+		});
+
+		it.each([
+			{ case: "updates", sessionEffort: "medium", restoredEffort: "medium" },
+			{ case: "clears", sessionEffort: undefined, restoredEffort: "low" },
+		])(
+			"uses current history after the session $case a model's effort",
+			({ sessionEffort, restoredEffort }) => {
+				const { result } = renderHook(() =>
+					usePersistedModelSelection(catalog, "chat-a", { agent: "code" }),
+				);
+				const hydrate = (model: KiloModelRef, effort?: string) =>
+					act(() =>
+						result.current.hydrateThreadModel("chat-a", {
+							agent: "code",
+							model,
+							...(effort === undefined ? {} : { effort }),
+						}),
+					);
+				hydrate(defaultModel, "high");
+				act(() => result.current.setModel(alternateModel));
+				hydrate(alternateModel, "high");
+				hydrate(defaultModel, sessionEffort);
+				hydrate(alternateModel, "low");
+
+				act(() => result.current.setModel(defaultModel));
+
+				expect(result.current.effort).toBe(restoredEffort);
+			},
+		);
 
 		it("shows no model for a chat until its Kilo session is read, rather than the remembered one", () => {
 			const chats = new ChatSelections();

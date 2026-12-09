@@ -367,6 +367,56 @@ describe("the transcript", () => {
 		});
 	});
 
+	it("keeps the same side inset on narrow panes with overlay and classic scrollbars", async () => {
+		// Pin a narrow pane and explicit 0px scrollbar first so host OS classic-scrollbar
+		// settings (e.g. macOS "Always") don't skew the overlay baseline.
+		const scrollbarStyle = document.createElement("style");
+		scrollbarStyle.textContent =
+			'[data-slot="aui_thread-viewport"] { scrollbar-width: none !important; }';
+		document.head.append(scrollbarStyle);
+		onTestFinished(() => scrollbarStyle.remove());
+
+		await showChat([
+			userMessage("ses_a", "msg_1", "Hello"),
+			assistantMessage("ses_a", "msg_2", "msg_1", [
+				{ type: "text", text: "Hi there", time: { start: 1, end: 2 } },
+			]),
+		]);
+		await expect.element(page.getByText("Hi there")).toBeVisible();
+		await expect.element(page.getByTestId("kilo-composer-dock")).toBeVisible();
+		const viewport = document.querySelector<HTMLElement>('[data-slot="aui_thread-viewport"]')!;
+		const composer = page.getByTestId("kilo-composer-dock").element();
+		const content = document.querySelector<HTMLElement>('[data-slot="aui_message-group"]')!;
+		const measure = () => {
+			const view = viewport.getBoundingClientRect();
+			const dockRect = composer.getBoundingClientRect();
+			const contentRect = content.getBoundingClientRect();
+			return {
+				composerLeft: Math.round(dockRect.left - view.left),
+				composerRight: Math.round(view.right - dockRect.right),
+				contentLeft: Math.round(contentRect.left - view.left),
+				contentRight: Math.round(view.right - contentRect.right),
+			};
+		};
+
+		await vi.waitFor(() => expect((viewport.offsetWidth - viewport.clientWidth) / 2).toBe(0));
+		const overlay = measure();
+		expect(overlay).toEqual({
+			composerLeft: 16,
+			composerRight: 16,
+			contentLeft: 16,
+			contentRight: 16,
+		});
+
+		scrollbarStyle.textContent =
+			'[data-slot="aui_thread-viewport"] { scrollbar-width: auto !important; scrollbar-color: auto !important; } ::-webkit-scrollbar { width: 12px; }';
+
+		await vi.waitFor(() =>
+			expect((viewport.offsetWidth - viewport.clientWidth) / 2).toBeGreaterThan(0),
+		);
+		await vi.waitFor(() => expect(measure()).toEqual(overlay));
+	});
+
 	it("removes an attachment before sending", async () => {
 		await renderChat();
 		const transfer = new DataTransfer();

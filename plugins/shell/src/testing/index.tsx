@@ -1,6 +1,7 @@
 // Test host for plugins that contribute to kilo.shell: boots the real shell
 // (main + renderer) with guest plugins and renders the window.
 import { cleanup, render } from "@testing-library/react";
+import { StrictMode } from "react";
 
 import type {
 	FlagValue,
@@ -26,9 +27,12 @@ import coreManifest from "@kilo-desktop/plugin-core/plugin.json";
 import { CORE_DEFINITIONS } from "@kilo-desktop/plugin-core/contracts";
 
 import manifest from "../../plugin.json";
-import { Onboarding, SHELL_DEFINITIONS } from "../contracts";
+import { expect } from "vitest";
+
+import { Onboarding, Setting, SettingsSection, SHELL_DEFINITIONS } from "../contracts";
 import { createShellMainEntry, type ShellMainOptions } from "../main/entry";
 import { shellWebEntry } from "../web";
+import { settingSectionKey } from "../web/settings/search";
 
 export interface GuestPlugin {
 	readonly manifest: unknown;
@@ -70,6 +74,8 @@ export interface ShellHostOptions {
 	/** Where the host keeps the plugins the user turned off. */
 	readonly plugins?: MainKernelHost["plugins"];
 	readonly relaunch?: MainKernelHost["relaunch"];
+	/** Renders the window under React StrictMode, as the app does in development. */
+	readonly strictMode?: boolean;
 }
 
 export interface ShellHost {
@@ -93,7 +99,7 @@ export function contributor(
 ): GuestPlugin {
 	return {
 		manifest: testManifest(id, { contributes: { extensions }, ...extra }),
-		web: { activate },
+		web: { register: activate },
 	};
 }
 
@@ -126,7 +132,7 @@ export async function renderShell(
 	const core = options.core ?? acceptTerms;
 	const everyGuest = core
 		? [
-				{ manifest: coreManifest, definitions: CORE_DEFINITIONS, main: { activate: core } },
+				{ manifest: coreManifest, definitions: CORE_DEFINITIONS, main: { register: core } },
 				...guests,
 			]
 		: guests;
@@ -171,11 +177,12 @@ export async function renderShell(
 	if (!options.onboarding)
 		await main.kernelSdk.domainObjects.get(Onboarding)?.methods.complete(undefined);
 	options.beforeRender?.(main);
-	render(
+	const root = (
 		<KernelProvider kernel={renderer}>
 			<KernelRoot />
-		</KernelProvider>,
+		</KernelProvider>
 	);
+	render(options.strictMode ? <StrictMode>{root}</StrictMode> : root);
 	const renderers = [renderer];
 	const openWindow = async (windowId: string, window?: Omit<RendererWindow, "id">) => {
 		const opened = await openKernelWindow(windowId, window);
@@ -184,4 +191,31 @@ export async function renderShell(
 	};
 	previousHost = { main, renderers };
 	return { main, renderer, storage, openWindow };
+}
+
+/**
+ * Checks that every `kilo.shell/setting` `plugin` contributes lives on a
+ * visible Settings section that marks its row (`useSettingsTarget`), so
+ * Settings search never points at a row that was renamed or removed. Call it
+ * from the plugin's settings browser test after `renderShell`.
+ */
+export async function expectSettingTargets(
+	renderer: RendererKernel,
+	plugin: string,
+): Promise<void> {
+	const sections = renderer.extensions.list(SettingsSection);
+	const settings = renderer.extensions
+		.list(Setting)
+		.filter((setting) => setting.pluginId === plugin);
+	expect(settings.length, `${plugin} contributes settings`).toBeGreaterThan(0);
+	for (const setting of settings) {
+		const section = sections.find((candidate) => candidate.key === settingSectionKey(setting));
+		expect(section, `${setting.key} is on a visible Settings section`).toBeDefined();
+		window.location.hash = `#/settings/${section!.id}?setting=${encodeURIComponent(setting.key)}`;
+		await expect
+			.poll(() => document.querySelector(`[data-setting="${CSS.escape(setting.key)}"]`), {
+				message: `Settings → ${section!.metadata.title} marks the row of ${setting.key}`,
+			})
+			.not.toBeNull();
+	}
 }

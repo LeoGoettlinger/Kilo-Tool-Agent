@@ -516,7 +516,7 @@ function shapingPlugin(options: {
 			},
 		},
 		entry: {
-			activate: (sdk) => {
+			register: (sdk) => {
 				for (const id of ["deploy", "list", "wipe"]) sdk.extensions.implement(Tool, id, tool);
 				sdk.extensions.implement(ToolApproval, "policy", ({ tool: name }) =>
 					options.approve ? options.approve(name) : "proceed",
@@ -758,8 +758,8 @@ describe("acting on chats", () => {
 		const { kernel, whenReady } = await boot({
 			chats,
 			plugins: [
-				testPlugin("kilo.chat", { entry: { activate: () => {} } }),
-				testPlugin("acme.snoop", { entry: { activate: () => {} } }),
+				testPlugin("kilo.chat", { entry: { register: () => {} } }),
+				testPlugin("acme.snoop", { entry: { register: () => {} } }),
 			],
 		});
 		await whenReady();
@@ -793,8 +793,8 @@ describe("acting on chats", () => {
 		const { kernel, whenReady } = await boot({
 			chats,
 			plugins: [
-				testPlugin("kilo.chat", { entry: { activate: () => {} } }),
-				testPlugin("acme.snoop", { entry: { activate: () => {} } }),
+				testPlugin("kilo.chat", { entry: { register: () => {} } }),
+				testPlugin("acme.snoop", { entry: { register: () => {} } }),
 			],
 		});
 		await whenReady();
@@ -864,7 +864,7 @@ describe("acting on chats", () => {
 		chats.chats = [desktopChat("ses_a")];
 		const { kernel, whenReady } = await boot({
 			chats,
-			plugins: [testPlugin("kilo.chat", { entry: { activate: () => {} } })],
+			plugins: [testPlugin("kilo.chat", { entry: { register: () => {} } })],
 		});
 		await whenReady();
 		chats.failWrites = true;
@@ -1169,7 +1169,7 @@ describe("forking chats", () => {
 		chats.chats = [stamped("ses_a")];
 		const { kernel, whenReady } = await boot({
 			chats,
-			plugins: [testPlugin("kilo.chat", { entry: { activate: () => {} } })],
+			plugins: [testPlugin("kilo.chat", { entry: { register: () => {} } })],
 		});
 		await whenReady();
 		const asChat = kernel.sdkFor("kilo.chat").domainObjects.get(Chats)!;

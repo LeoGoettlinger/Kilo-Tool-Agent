@@ -23,7 +23,7 @@ describe("ports", () => {
 			main: [
 				testPlugin("acme.term", {
 					entry: {
-						activate(sdk) {
+						register(sdk) {
 							sdk.ports.handle("session", (port, args, caller) => {
 								opened(args, caller);
 								mainEnd = port;
@@ -33,7 +33,7 @@ describe("ports", () => {
 					},
 				}),
 			],
-			renderer: [testPlugin("acme.term", { entry: { activate: () => {} } })],
+			renderer: [testPlugin("acme.term", { entry: { register: () => {} } })],
 		});
 		await main.flush();
 
@@ -54,7 +54,7 @@ describe("ports", () => {
 			main: [
 				testPlugin("acme.term", {
 					entry: {
-						activate(sdk) {
+						register(sdk) {
 							sdk.ports.handle("session", (port) => {
 								void new Promise((resolve) => setTimeout(resolve, 20)).then(() =>
 									port.onMessage((data) => port.postMessage({ echo: data })),
@@ -64,7 +64,7 @@ describe("ports", () => {
 					},
 				}),
 			],
-			renderer: [testPlugin("acme.term", { entry: { activate: () => {} } })],
+			renderer: [testPlugin("acme.term", { entry: { register: () => {} } })],
 		});
 		await main.flush();
 
@@ -88,7 +88,7 @@ describe("ports", () => {
 	it("closes a port nobody handles", async () => {
 		const { renderer } = await createTestKernelPair({
 			main: [],
-			renderer: [testPlugin("acme.term", { entry: { activate: () => {} } })],
+			renderer: [testPlugin("acme.term", { entry: { register: () => {} } })],
 		});
 
 		const port = renderer.sdkFor("acme.term").ports.open("missing");
@@ -100,8 +100,8 @@ describe("ports", () => {
 
 	it("handles in main and opens in windows only, one handler per name", async () => {
 		const { main, renderer } = await createTestKernelPair({
-			main: [testPlugin("acme.term", { entry: { activate: () => {} } })],
-			renderer: [testPlugin("acme.term", { entry: { activate: () => {} } })],
+			main: [testPlugin("acme.term", { entry: { register: () => {} } })],
+			renderer: [testPlugin("acme.term", { entry: { register: () => {} } })],
 		});
 		const mainSdk = main.sdkFor("acme.term");
 		mainSdk.ports.handle("session", () => undefined);

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
 	KernelDataCollection,
+	KernelService,
 	KernelTelemetry,
 	KernelTelemetrySink,
 	type TelemetryEnvelope,
@@ -16,7 +17,7 @@ import { createMainKernel } from "./main-kernel";
 function sinkPlugin(id: string, sink: TelemetrySink): PluginRegistration {
 	return testPlugin(id, {
 		manifest: { contributes: { extensions: { "kernel/telemetry-sink": [{ id: "sink" }] } } },
-		entry: { activate: (sdk) => void sdk.extensions.implement(KernelTelemetrySink, "sink", sink) },
+		entry: { register: (sdk) => void sdk.extensions.implement(KernelTelemetrySink, "sink", sink) },
 	});
 }
 
@@ -32,15 +33,15 @@ function sender(id: string, events: Record<string, string>): PluginRegistration 
 				},
 			},
 		},
-		entry: { activate: () => {} },
+		entry: { register: () => {} },
 	});
 }
 
 function consent(kernel: MainKernel, allowed: boolean): void {
-	kernel.kernelSdk.domainObjects.provide(KernelDataCollection, {
+	kernel.kernelSdk.domainObjects.provide(KernelDataCollection, () => ({
 		initialState: { choice: allowed, allowed, installationId: "install-1", environment: "stable" },
 		methods: { setChoice: () => {} },
-	});
+	}));
 }
 
 function recordingSink() {
@@ -166,5 +167,73 @@ describe("kernel/telemetry", () => {
 			.methods.track({ event: "board-opened" });
 
 		expect(delivered.map((envelope) => envelope.key)).toEqual(["acme.board/board-opened"]);
+	});
+});
+
+describe("flushing telemetry sinks at quit", () => {
+	it("flushes every sink after background work stops, so events sent while stopping are kept", async () => {
+		const order: string[] = [];
+		const kernel = await boot([
+			testPlugin("acme.board", {
+				manifest: {
+					contributes: {
+						extensions: {
+							"kernel/telemetry-event": [{ id: "board-closed", name: "Board Closed" }],
+							"kernel/service": [
+								{ id: "sync", title: "Sync", kind: "daemon", startOn: "activation" },
+							],
+						},
+					},
+				},
+				entry: {
+					register: (sdk) =>
+						void sdk.extensions.implement(KernelService, "sync", {
+							start: () => {},
+							stop: async () => {
+								await sdk.domainObjects
+									.get(KernelTelemetry)
+									?.methods.track({ event: "board-closed" });
+								order.push("service stopped");
+							},
+						}),
+				},
+			}),
+			sinkPlugin("acme.sink", {
+				deliver: (envelope) => void order.push(`delivered ${envelope.name}`),
+				flush: async () => void order.push("flushed"),
+			}),
+		]);
+		await kernel.windowShown();
+
+		await kernel.stop();
+
+		expect(order).toEqual(["delivered Board Closed", "service stopped", "flushed"]);
+	});
+
+	it("still flushes the other sinks when one fails to flush", async () => {
+		const flushed = vi.fn(async () => {});
+		const error = vi.fn();
+		const kernel = createMainKernel({
+			registrations: [
+				sinkPlugin("acme.broken", {
+					deliver: () => {},
+					flush: () => Promise.reject(new Error("offline")),
+				}),
+				sinkPlugin("acme.plain", { deliver: () => {} }),
+				sinkPlugin("acme.sink", { deliver: () => {}, flush: flushed }),
+			],
+			host: createTestHost(),
+			logger: { debug() {}, info() {}, warn() {}, error },
+		});
+		consent(kernel, true);
+		await kernel.start();
+
+		await kernel.stop();
+
+		expect(flushed).toHaveBeenCalledOnce();
+		expect(error).toHaveBeenCalledWith(
+			expect.stringContaining("acme.broken/sink"),
+			expect.anything(),
+		);
 	});
 });

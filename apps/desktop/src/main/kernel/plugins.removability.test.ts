@@ -95,7 +95,13 @@ function expectBooted({ pair, errors }: Awaited<ReturnType<typeof boot>>, expect
 // Every plugin's real main entry per case.
 describe("bundled plugins in main", () => {
 	it("boot together", async () => {
-		expectBooted(await boot(BUNDLED_PLUGINS, []), BUNDLED_PLUGINS.length);
+		const result = await boot(BUNDLED_PLUGINS, []);
+		expectBooted(result, BUNDLED_PLUGINS.length);
+		// Plugins are assembly-only delivery trucks: live subscriptions belong to domain objects or contributions.
+		const pluginLevel = result.pair.main.domainObjects
+			.subscriptions()
+			.filter((sub) => sub.subscriber.kind === "plugin" && sub.subscriber.pluginId !== "kernel");
+		expect(pluginLevel).toEqual([]);
 	});
 
 	it.each(pluginRemovals(BUNDLED_PLUGINS))(

@@ -402,7 +402,6 @@ async function extractPublishedNotebookUiArchive(
 	await extractTar({
 		cwd: destinationDirectory,
 		file: archivePath,
-		gzip: true,
 		preservePaths: false,
 		strict: true,
 		strip: 1,

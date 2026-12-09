@@ -1,8 +1,8 @@
 import {
 	KernelError,
 	KernelWindows,
+	type DomainObjectAccess,
 	type DomainObjectCaller,
-	type PluginSdk,
 } from "@kilo-desktop/kernel";
 
 export interface WindowTargetOptions {
@@ -17,7 +17,10 @@ export interface WindowTargetOptions {
  * (tests, browser mode) the first window with a frame stands in for the main
  * window.
  */
-export function createWindowTarget(sdk: PluginSdk, options: WindowTargetOptions) {
+export function createWindowTarget(
+	sdk: { readonly domainObjects: DomainObjectAccess },
+	options: WindowTargetOptions,
+) {
 	const windows = () => sdk.domainObjects.get(KernelWindows)?.getState().windows ?? {};
 	const isSecondary = (windowId: string) => windows()[windowId]?.role === "secondary";
 	const mainWindow = () =>

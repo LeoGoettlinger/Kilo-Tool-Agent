@@ -1,0 +1,50 @@
+name: Integrated mail tests
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - arena/**
+    paths:
+      - '.github/workflows/mail-tests.yml'
+      - 'plugins/core/**'
+      - 'plugins/shell/src/web/settings/**'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+  pull_request:
+    paths:
+      - '.github/workflows/mail-tests.yml'
+      - 'plugins/core/**'
+      - 'plugins/shell/src/web/settings/**'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+
+permissions:
+  contents: read
+
+jobs:
+  mail:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NODE_AUTH_TOKEN: ${{ secrets.ANACONDA_PACKAGES_TOKEN }}
+      # The lockfile's supply-chain metadata is checked by the main dependency
+      # gate. This focused workflow only runs the existing lockfile's tests.
+      PNPM_CONFIG_TRUST_LOCKFILE: 'true'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-node-pnpm
+        with:
+          install: 'true'
+          install-filters-file: .github/workflows/mail-install-filters.txt
+      - name: Check core types
+        run: pnpm --filter @kilo-desktop/plugin-core check
+      - name: Run core tests
+        run: pnpm --filter @kilo-desktop/plugin-core test
+      - name: Validate plugin contracts
+        run: pnpm --filter @kilo-desktop/plugin-core exec vitest run src/contracts/manifest.test.ts
+      - name: Check shell settings types
+        run: pnpm --filter @kilo-desktop/plugin-shell check
+      - name: Test mail provider presets
+        run: pnpm --filter @kilo-desktop/plugin-shell exec vitest run src/web/settings/mail-provider-presets.test.ts

@@ -11,7 +11,7 @@ import {
 	type WorkSessionPanes,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import type { TerminalExited } from "../contracts";
+import { Terminals, type TerminalExited } from "../contracts";
 import { TERMINAL_PROTOCOL_VERSION, type TerminalReadout } from "../contracts/session";
 import { historyPath } from "./sessions/history";
 import type { PtyExitEvent, PtyProcess } from "./sessions/pty";
@@ -334,6 +334,19 @@ describe("kilo.terminal in main", () => {
 		await flush();
 		await flush();
 		expect(failed.storage.saved.get("terminal")).toBeUndefined();
+	});
+
+	it("disposes the terminal manager during plugin stop() while domain objects are still alive", async () => {
+		let aliveDuringDispose = false;
+		const host = await boot();
+		host.fake.dispose.mockImplementationOnce(async () => {
+			aliveDuringDispose = host.main.kernelSdk.domainObjects.get(Terminals) !== null;
+		});
+
+		await host.main.stop();
+
+		expect(host.fake.dispose).toHaveBeenCalledOnce();
+		expect(aliveDuringDispose).toBe(true);
 	});
 });
 

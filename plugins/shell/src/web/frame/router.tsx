@@ -13,10 +13,21 @@ import { MainView } from "./MainView";
 import { stringSearch } from "./navigation";
 import { SettingsLanding, SettingsLayout, SettingsSectionRoute } from "../settings";
 
+/** The home view stays mounted under the routes drawn over it, so opening Settings keeps its state. */
+function AppLayout() {
+	return (
+		<>
+			<MainView />
+			<Outlet />
+		</>
+	);
+}
+
 /**
  * The main window's routes: the contributed home view at "/" and the
- * settings host at "/settings/<section>". Plugins add views through the
- * shell's extension points, never routes of their own.
+ * settings modal at "/settings/<section>", drawn over the home view.
+ * Plugins add views through the shell's extension points, never routes of
+ * their own.
  */
 export function createShellRouter(history: RouterHistory = createHashHistory()): AnyRouter {
 	const root = createRootRoute({
@@ -27,9 +38,10 @@ export function createShellRouter(history: RouterHistory = createHashHistory()):
 		),
 		notFoundComponent: MainView,
 	});
-	const home = createRoute({ getParentRoute: () => root, path: "/", component: MainView });
+	const app = createRoute({ getParentRoute: () => root, id: "app", component: AppLayout });
+	const home = createRoute({ getParentRoute: () => app, path: "/", component: () => null });
 	const settings = createRoute({
-		getParentRoute: () => root,
+		getParentRoute: () => app,
 		path: "/settings",
 		component: SettingsLayout,
 	});
@@ -45,7 +57,9 @@ export function createShellRouter(history: RouterHistory = createHashHistory()):
 		validateSearch: stringSearch,
 	});
 	return createRouter({
-		routeTree: root.addChildren([home, settings.addChildren([settingsIndex, section])]),
+		routeTree: root.addChildren([
+			app.addChildren([home, settings.addChildren([settingsIndex, section])]),
+		]),
 		history,
 	}) as unknown as AnyRouter;
 }

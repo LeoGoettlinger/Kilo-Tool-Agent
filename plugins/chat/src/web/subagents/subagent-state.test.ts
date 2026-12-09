@@ -119,6 +119,31 @@ describe("subagent state", () => {
 			),
 		).toBe("working");
 	});
+
+	it("does not wait on a permission auto-approve is about to answer", () => {
+		const base = createOpenCodeThreadState("child");
+		const child = {
+			...base,
+			sessionStatus: { type: "busy" as const },
+			interactions: {
+				...base.interactions,
+				permissions: {
+					...base.interactions.permissions,
+					pending: { per_1: { id: "per_1" } as never },
+				},
+			},
+		};
+		expect(subagentDisplayStatus(child, undefined, () => false)).toBe("working");
+		expect(subagentDisplayStatus(child, undefined, (id) => id === "per_1")).toBe("waiting");
+		const asking = {
+			...child,
+			interactions: {
+				...child.interactions,
+				questions: { ...child.interactions.questions, pending: { question: {} as never } },
+			},
+		};
+		expect(subagentDisplayStatus(asking, undefined, () => false)).toBe("waiting");
+	});
 });
 
 describe("delegationStatus", () => {

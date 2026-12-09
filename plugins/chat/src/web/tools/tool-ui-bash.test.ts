@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { getToolBashMetadataOutput, normalizeBashOutput, parseBashResult } from "./tool-ui-shared";
+import {
+	getBackgroundProcessLabel,
+	getToolBashMetadataOutput,
+	normalizeBashOutput,
+	parseBashResult,
+} from "./tool-ui-shared";
 
 describe("parseBashResult", () => {
 	it("reads stdout/stderr/exitCode objects and JSON strings", () => {
@@ -53,5 +58,52 @@ describe("getToolBashMetadataOutput", () => {
 
 		expect(getToolBashMetadataOutput(parts, "call-1")).toBe("chunk-one");
 		expect(getToolBashMetadataOutput(parts, "missing")).toBeUndefined();
+	});
+});
+
+describe("getBackgroundProcessLabel", () => {
+	it("formats each background_process action with description, command, or id", () => {
+		expect(
+			getBackgroundProcessLabel({
+				action: "start",
+				command: "pnpm dev",
+				description: "Dev server",
+			}),
+		).toEqual({ liveVerb: "Starting", doneVerb: "Started", object: "Dev server" });
+		expect(getBackgroundProcessLabel({ action: "monitor", command: "pnpm test" })).toEqual({
+			liveVerb: "Monitoring",
+			doneVerb: "Monitored",
+			object: "pnpm test",
+		});
+		expect(getBackgroundProcessLabel({ action: "list" })).toEqual({
+			liveVerb: "Listing",
+			doneVerb: "Listed",
+			object: "background processes",
+		});
+		expect(getBackgroundProcessLabel({ action: "status", id: "bg-1" })).toEqual({
+			liveVerb: "Checking",
+			doneVerb: "Checked",
+			object: "background process bg-1",
+		});
+		expect(getBackgroundProcessLabel({ action: "logs", id: "bg-1" })).toEqual({
+			liveVerb: "Reading",
+			doneVerb: "Read",
+			object: "logs for bg-1",
+		});
+		expect(getBackgroundProcessLabel({ action: "stop", id: "bg-1" })).toEqual({
+			liveVerb: "Stopping",
+			doneVerb: "Stopped",
+			object: "background process bg-1",
+		});
+		expect(getBackgroundProcessLabel({ action: "restart", id: "bg-1" })).toEqual({
+			liveVerb: "Restarting",
+			doneVerb: "Restarted",
+			object: "background process bg-1",
+		});
+		expect(getBackgroundProcessLabel(undefined)).toEqual({
+			liveVerb: "Running",
+			doneVerb: "Ran",
+			object: "background process",
+		});
 	});
 });

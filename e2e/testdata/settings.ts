@@ -31,9 +31,10 @@ export const CONDA_ENVIRONMENTS_SECTION: SettingsSection = {
 
 /**
  * Every bundled settings section (`kilo.shell/settings-section`), as origin
- * listed them, except `CONDA_ENVIRONMENTS_SECTION`. Diagnostics (kilo.developer)
- * and External AI apps (kilo.core's `external-api-apps-settings`) are flag-gated;
- * `package:e2e` forces both flags on. Notebooks is sign-in gated.
+ * listed them, except `CONDA_ENVIRONMENTS_SECTION`. Diagnostics (kilo.developer),
+ * Cleanup (kilo.work-sessions' `session-cleanup`), and External AI apps
+ * (kilo.core's `external-api-apps-settings`) are flag-gated; `package:e2e` forces
+ * all of them on. Notebooks is sign-in gated.
  */
 export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
 	{ id: "about", title: "About" },
@@ -41,6 +42,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
 	{ id: "appearance", title: "Appearance" },
 	{ id: "keyboard-shortcuts", title: "Shortcuts" },
 	{ id: "diagnostics", title: "Diagnostics" },
+	{ id: "domain-map", title: "Domain Map" },
 	{
 		id: "notebooks",
 		title: "Notebooks",
@@ -48,6 +50,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
 		contentTestId: "notebook-settings",
 	},
 	{ id: "notifications", title: "Notifications" },
+	{ id: "cleanup", title: "Cleanup", contentTestId: "cleanup-settings" },
 	{ id: "privacy", title: "Privacy" },
 	{ id: "ai-providers", title: "AI Providers" },
 	{ id: "kilo-marketplace", title: "Agent Behavior" },

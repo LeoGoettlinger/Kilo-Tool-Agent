@@ -9,12 +9,12 @@ type MenuCall = { readonly windowId: string | undefined; readonly menus: readonl
 
 /** The host's `kernel/app-menu`, recording each window's latest menu. */
 function provideAppMenu(main: MainKernel, calls: MenuCall[]) {
-	main.kernelSdk.domainObjects.provide(KernelAppMenu, {
+	main.kernelSdk.domainObjects.provide(KernelAppMenu, () => ({
 		initialState: {},
 		methods: {
 			setMenu: ({ menus }, caller) => void calls.push({ windowId: caller.windowId, menus }),
 		},
-	});
+	}));
 }
 
 function latestMenu(calls: readonly MenuCall[], windowId: string) {

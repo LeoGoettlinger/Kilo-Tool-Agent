@@ -335,6 +335,26 @@ describe("the workspace board", () => {
 		await vi.waitFor(() => expect(columns()[0]?.id).toBe("in-progress"));
 	});
 
+	it("keeps the column rename input open and focused when started from the column menu", async () => {
+		const { columns } = await renderBoardColumns();
+		// Open and close another menu first, as happens in normal app use (e.g. adding a session
+		// to the board, opening another column's menu, or using any other Base UI menu/popover).
+		await openColumnMenu("done");
+		await userEvent.keyboard("{Escape}");
+		await expect
+			.element(page.getByTestId("workspace-board-column-rename-action"))
+			.not.toBeInTheDocument();
+
+		await openColumnMenu("backlog");
+		await page.getByTestId("workspace-board-column-rename-action").click();
+
+		const rename = page.getByTestId("workspace-board-column-rename");
+		await expect.element(rename).toBeVisible();
+		await expect.element(rename).toHaveFocus();
+		await userEvent.keyboard("Next up{Enter}");
+		await vi.waitFor(() => expect(columns()[0]?.label).toBe("Next up"));
+	});
+
 	it("reorders columns by dragging their headers", async () => {
 		const { columns } = await renderBoardColumns();
 		const header = page.getByTestId("workspace-board-column-header-backlog").element();

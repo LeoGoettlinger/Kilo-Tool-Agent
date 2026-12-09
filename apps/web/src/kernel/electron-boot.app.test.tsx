@@ -85,7 +85,7 @@ describe("kernel boot (desktop)", () => {
 			bundled: [{ manifest }],
 			webEntries: {
 				"acme.keys": definePlugin({
-					activate: (sdk) => {
+					register: (sdk) => {
 						sdk.extensions.implement(KernelCommand, "go", run);
 					},
 				}),
@@ -108,7 +108,7 @@ describe("kernel boot (desktop)", () => {
 			bundled: [{ manifest }],
 			webEntries: {
 				"acme.keys": definePlugin({
-					activate: () => {
+					register: () => {
 						throw new Error("broken plugin");
 					},
 				}),

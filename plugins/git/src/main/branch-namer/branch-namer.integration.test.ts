@@ -101,7 +101,7 @@ async function boot(options: {
 }) {
 	const vcs = gitVcs();
 	const host = await bootGitMain({
-		entry: definePlugin({ activate: (sdk) => activateBranchNamer(sdk, { vcs }) }),
+		entry: definePlugin({ register: (sdk) => activateBranchNamer(sdk, { vcs }) }),
 		core: { chats: options.chats ?? [], names: options.names ?? [] },
 		workSessions: { workSessions: options.workSessions ?? [] },
 		...(options.storage ? { storage: options.storage } : {}),
@@ -338,7 +338,7 @@ describe("the copy branch namer", () => {
 		const { logger, warnings, errors } = recordingLogger();
 
 		await bootGitMain({
-			entry: definePlugin({ activate: (sdk) => activateBranchNamer(sdk, { vcs: gitVcs() }) }),
+			entry: definePlugin({ register: (sdk) => activateBranchNamer(sdk, { vcs: gitVcs() }) }),
 			core: null,
 			workSessions: null,
 			logger,

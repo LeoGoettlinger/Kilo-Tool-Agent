@@ -15,8 +15,8 @@ Related code:
 - `plugins/core/src/contracts/tools.ts` — the `tool` and `tool-approval` points, `toolWireName`,
   `defineTool`, `toolPermissionRules`.
 - `plugins/core/src/contracts/external-apps.ts` — the `kilo.core/external-apps` domain object.
-- `plugins/core/src/main/agent/tool-gateway/` — catalog, views, MCP endpoints, the `tool-gateway`
-  daemon.
+- `plugins/core/src/main/agent/tool-gateway/` — catalog, views, MCP endpoints, started and stopped in
+  `kilo.core`'s plugin lifecycle (`start()` / `stop()`).
 - `plugins/core/src/main/agent/conversations/chat-creation.ts` — the permission rules a chat is
   created with.
 - `plugins/shell/src/web/external-apps/ExternalAiAppsSettings.tsx` — Settings → External AI apps.
@@ -27,7 +27,7 @@ Related code:
 ## 1. Architecture
 
 ```
-┌──────────── Electron main — kilo.core tool-gateway daemon ──────────────────────┐
+┌──────────── Electron main — kilo.core tool gateway (start/stop) ────────────────┐
 │ sdk.extensions.list(kilo.core/tool) ─► ToolCatalog                              │
 │   (implemented in main; re-listed on point changes, announced only when what    │
 │    clients see changed)                                                         │
@@ -130,9 +130,9 @@ Web-standard Streamable HTTP transport. Every `kilo serve` restart opens new ses
 session gets its own server; beyond 32 sessions the least recently used one is closed and its
 client re-initializes.
 
-The `tool-gateway` daemon starts the endpoint at activation; `config-sync` waits for its first
-start, then writes (or removes, if it failed) a static entry in the app-owned `kilo.jsonc` and the
-caller-context Kilo plugin:
+`kilo.core`'s `start()` hook brings up the endpoint and then writes (or removes, if it failed) a
+static entry in the app-owned `kilo.jsonc` and the caller-context Kilo plugin before `kilo serve`
+spawns; `stop()` closes the endpoint on shutdown:
 
 ```jsonc
 "desktop": {

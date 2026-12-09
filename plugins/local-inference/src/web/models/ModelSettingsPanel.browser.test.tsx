@@ -437,4 +437,74 @@ describe("ModelSettingsPanel", () => {
 				},
 			});
 	});
+
+	it("reflects a model's active launch recipe across General, Sampling, and Advanced tabs", async () => {
+		const { baseElement } = await renderSettings({
+			"models.list": async () => [
+				{
+					id: "model-qwen",
+					name: "Qwen 3.8 27B",
+					path: "/models/qwen.gguf",
+					available: true,
+					addedAt: 1,
+					launchRecipe: {
+						title: "NVIDIA recipe",
+						contextLength: 163_840,
+						sampling: {
+							temperature: 0.6,
+							topP: 0.9,
+							topK: 20,
+							minP: 0.02,
+							repeatPenalty: 1.1,
+							presencePenalty: 0.5,
+						},
+						llamaFlags: {
+							"flash-attn": "on",
+							"spec-type": "draft-dflash",
+							"spec-draft-model": "/models/draft.gguf",
+						},
+					},
+				},
+			],
+			"status.get": async () => ({ status: "ready", loadedModelIds: [] }),
+			"usage.get": async () => usageSnapshot,
+		});
+		const screen = page.elementLocator(baseElement);
+		await expandModel(baseElement, "model-qwen");
+
+		await expect
+			.element(screen.getByTestId("local-model-settings-recipe-summary"))
+			.toHaveTextContent("Defaults from NVIDIA recipe. Any value you change overrides the recipe.");
+		await expect
+			.element(screen.getByLabelText("Context length in tokens, automatic: 163840"))
+			.toHaveAttribute("placeholder", "163840");
+		await expect
+			.element(screen.getByLabelText("Temperature value, automatic: 0.6"))
+			.toHaveAttribute("placeholder", "0.6");
+
+		await screen.getByRole("tab", { name: /^Sampling/ }).click();
+		await expect
+			.element(screen.getByLabelText("Top P value, automatic: 0.9"))
+			.toHaveAttribute("placeholder", "0.9");
+		await expect
+			.element(screen.getByLabelText("Top K value, automatic: 20"))
+			.toHaveAttribute("placeholder", "20");
+		await expect
+			.element(screen.getByLabelText("Min P value, automatic: 0.02"))
+			.toHaveAttribute("placeholder", "0.02");
+		await expect
+			.element(screen.getByLabelText("Repetition penalty value, automatic: 1.1"))
+			.toHaveAttribute("placeholder", "1.1");
+		await expect
+			.element(screen.getByLabelText("Presence penalty value, automatic: 0.5"))
+			.toHaveAttribute("placeholder", "0.5");
+
+		await screen.getByRole("tab", { name: /^Advanced/ }).click();
+		const recipeArguments = screen.getByTestId("local-model-settings-recipe-arguments");
+		await expect.element(recipeArguments).toBeVisible();
+		expect(recipeArguments.element().textContent).toBe(
+			"--flash-attn on\n--spec-draft-model /models/draft.gguf\n--spec-type draft-dflash",
+		);
+		await expect.element(screen.getByLabelText("Extra Arguments")).toHaveValue("");
+	});
 });

@@ -1,7 +1,11 @@
 import pLimit from "p-limit";
 
-/** A directory to poll; `active` ones (shown in a window) are polled on the short interval. */
-export type PrStatusTarget = { id: string; directory: string; active: boolean };
+/**
+ * A directory to poll; `active` ones (shown in a window) are polled on the
+ * short interval. Only `live` ones (used by a work session that is not
+ * archived) are polled while nothing is visible; absent means live.
+ */
+export type PrStatusTarget = { id: string; directory: string; active: boolean; live?: boolean };
 
 /**
  * Owns pull-request polling: intervals, quarantine and settle timers for the
@@ -27,8 +31,11 @@ export type PrStatusTarget = { id: string; directory: string; active: boolean };
  *   survive it, so the next unchanged list loads nothing instead of
  *   re-syncing every directory. Polling pauses meanwhile because every
  *   refresh resolves its target through getTargets.
- * - Polling pauses while nothing is visible (`isVisible`), and so does
- *   loading new targets; becoming visible syncs everything once.
+ * - Live directories are polled on the long interval whether or not a window
+ *   is visible, so automatic archiving sees pull requests end while the app
+ *   is in the background; directories only archived work sessions use wait
+ *   until something is visible. The short interval runs only while something
+ *   is visible (`isVisible`); becoming visible syncs everything once.
  */
 const ACTIVE_INTERVAL_MS = 15_000;
 const FULL_SYNC_INTERVAL_MS = 120_000;
@@ -44,6 +51,12 @@ export type PrStatusSchedulerOptions = {
 	/** Loads many directories at once; absent directories were not answered. */
 	loadMany?: (directories: readonly string[]) => Promise<ReadonlyMap<string, PrStatusLoadResult>>;
 	isVisible: () => boolean;
+	/**
+	 * Whether live directories should keep polling on the long interval while no
+	 * window is visible (for example when a PR-dependent cleanup rule is active).
+	 * Defaults to `false`.
+	 */
+	shouldPollInBackground?: () => boolean;
 	/** Called back whenever visibility may have changed. */
 	subscribeVisibility: (onChange: () => void) => () => void;
 	now?: () => number;
@@ -54,6 +67,7 @@ export class PrStatusScheduler {
 	readonly #load: PrStatusSchedulerOptions["load"];
 	readonly #loadMany: PrStatusSchedulerOptions["loadMany"];
 	readonly #isVisible: () => boolean;
+	readonly #shouldPollInBackground: () => boolean;
 	readonly #subscribeVisibility: (onChange: () => void) => () => void;
 	readonly #now: () => number;
 	readonly #limit = pLimit(LOAD_CONCURRENCY);
@@ -72,6 +86,7 @@ export class PrStatusScheduler {
 		this.#load = options.load;
 		this.#loadMany = options.loadMany;
 		this.#isVisible = options.isVisible;
+		this.#shouldPollInBackground = options.shouldPollInBackground ?? (() => false);
 		this.#subscribeVisibility = options.subscribeVisibility;
 		this.#now = options.now ?? Date.now;
 	}
@@ -103,15 +118,17 @@ export class PrStatusScheduler {
 		// stopped, so their promises settle and #inFlight empties.
 	}
 
-	/** Loads targets that are new or moved; while nothing is visible they wait for the catch-up sync. */
+	/** Loads targets that are new or moved. */
 	async syncTargets(targets: readonly PrStatusTarget[]): Promise<void> {
 		if (targets.length === 0) return;
 		const added = targets.flatMap((target) =>
 			this.#knownTargets.get(target.id) === target.directory ? [] : [target.directory],
 		);
 		this.#knownTargets = new Map(targets.map((target) => [target.id, target.directory]));
-		if (this.#stopped || !this.#isVisible()) return;
-		await this.#refreshMany(added);
+		if (this.#stopped) return;
+		const visible = this.#isVisible();
+		if (!visible && !this.#shouldPollInBackground()) return;
+		await this.#refreshMany(visible ? added : added.filter((d) => this.#isLive(d)));
 	}
 
 	/** A forced refresh; `settle` repeats it after 2 s and 8 s, as GitHub catches up with an action. */
@@ -146,8 +163,18 @@ export class PrStatusScheduler {
 	}
 
 	async refreshAll(): Promise<void> {
-		if (this.#stopped || !this.#isVisible()) return;
-		await this.#refreshMany(this.#getTargets().map((target) => target.directory));
+		if (this.#stopped) return;
+		const visible = this.#isVisible();
+		if (!visible && !this.#shouldPollInBackground()) return;
+		await this.#refreshMany(
+			this.#getTargets()
+				.filter((target) => visible || target.live !== false)
+				.map((target) => target.directory),
+		);
+	}
+
+	#isLive(directory: string): boolean {
+		return this.#getTargets().find((target) => target.directory === directory)?.live !== false;
 	}
 
 	/** Unforced refreshes of many directories, batched when `loadMany` can serve them. */

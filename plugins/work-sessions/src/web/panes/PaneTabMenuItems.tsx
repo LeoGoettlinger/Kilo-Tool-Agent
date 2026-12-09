@@ -1,4 +1,5 @@
 import { useExtensions, useKernel } from "@kilo-desktop/kernel/web";
+import { ActionMenuGroups } from "@kilo-desktop/ui/components/action-menu-groups";
 import {
 	DropdownMenuGroup,
 	DropdownMenuItem,
@@ -13,14 +14,15 @@ import {
 	CLOSE_OTHER_PANES_COMMAND,
 	CLOSE_PANE_COMMAND,
 	CLOSE_PANES_TO_THE_RIGHT_COMMAND,
-	COPY_PANE_PATH_COMMAND,
-	COPY_PANE_RELATIVE_PATH_COMMAND,
+	FileObjectType,
 	MOVE_PANE_DOWN_COMMAND,
 	MOVE_PANE_LEFT_COMMAND,
 	MOVE_PANE_RIGHT_COMMAND,
 	MOVE_PANE_TO_NEW_WINDOW_COMMAND,
 	MOVE_PANE_UP_COMMAND,
 	PaneKind,
+	ResourceAction,
+	shownResourceActions,
 } from "../../contracts";
 import type { PaneTabMenuTarget } from "../canvas/PaneTabStrip";
 import { implementationOf } from "../shared/pane-kinds";
@@ -39,10 +41,28 @@ const MOVES: readonly {
 ];
 
 /**
+ * A tab's resource actions (copy path, reveal, plugins' own) for the file it
+ * shows; each action decides whether it applies.
+ */
+function PaneResourceActions({
+	workSessionId,
+	path,
+}: {
+	readonly workSessionId: string;
+	readonly path: string;
+}) {
+	const groups = shownResourceActions(useExtensions(ResourceAction), {
+		workSessionId,
+		resources: [{ ref: { type: FileObjectType.id, id: path } }],
+	}).map(({ actions }) => actions);
+	return <ActionMenuGroups groups={groups} qaPrefix="pane-tab-menu" separated />;
+}
+
+/**
  * A pane tab's right-click menu, mounted while it is open. Each item runs a
  * tab command for the tab; an item is disabled only when that is cheap to
- * tell, otherwise a command with nothing to do does nothing. The copy-path
- * group shows only for a tab that shows a file.
+ * tell, otherwise a command with nothing to do does nothing. A tab that
+ * shows a file adds the file's resource actions.
  */
 export function PaneTabMenuItems({
 	workSessionId,
@@ -58,7 +78,7 @@ export function PaneTabMenuItems({
 	const paneId = tab.pane.id;
 	const pane = useWorkSessionPanes(workSessionId).panes.find((entry) => entry.id === paneId);
 	const kind = useExtensions(PaneKind).find((entry) => entry.key === pane?.kind);
-	const hasPath = pane !== undefined && paneFilePath(pane, implementationOf(kind)) !== undefined;
+	const path = pane && paneFilePath(pane, implementationOf(kind));
 	const run = (command: string, args?: object) =>
 		void kernel.commands.execute(command, { paneId, ...args }).catch(() => undefined);
 	// The group as the strip shows it, which may not be saved yet.
@@ -93,25 +113,9 @@ export function PaneTabMenuItems({
 					Close all
 				</DropdownMenuItem>
 			</DropdownMenuGroup>
-			{hasPath ? (
-				<>
-					<DropdownMenuSeparator />
-					<DropdownMenuGroup>
-						<DropdownMenuItem
-							data-qa-id="pane-tab-menu-copy-path"
-							onClick={() => run(COPY_PANE_PATH_COMMAND)}
-						>
-							Copy path
-						</DropdownMenuItem>
-						<DropdownMenuItem
-							data-qa-id="pane-tab-menu-copy-relative-path"
-							onClick={() => run(COPY_PANE_RELATIVE_PATH_COMMAND)}
-						>
-							Copy relative path
-						</DropdownMenuItem>
-					</DropdownMenuGroup>
-				</>
-			) : null}
+			{path === undefined ? null : (
+				<PaneResourceActions workSessionId={workSessionId} path={path} />
+			)}
 			<DropdownMenuSeparator />
 			<DropdownMenuGroup>
 				<DropdownMenuSub>

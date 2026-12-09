@@ -84,10 +84,12 @@ export const SIGNED_IN: AccountState = {
 	signedIn: true,
 	profile: null,
 	profileError: null,
+	signInExpired: false,
 	deviceSignIn: { status: "idle" },
 	organizationError: null,
 	refreshing: false,
 	switchingOrganization: false,
+	signOutError: null,
 };
 
 export const SIGNED_OUT: AccountState = { ...SIGNED_IN, signedIn: false };
@@ -122,12 +124,12 @@ export async function bootNotebookHost(options: NotebookHostOptions = {}) {
 	const accountState = options.account === undefined ? SIGNED_IN : options.account;
 
 	const coreMain: PluginEntry = definePlugin({
-		activate(sdk) {
+		register(sdk) {
 			if (!accountState) return;
 			const unused = () => undefined;
 			setSignedIn = (signedIn) => sdk.context.set("signedIn", signedIn);
 			setSignedIn(accountState.signedIn === true);
-			account = sdk.domainObjects.provide(KiloAccount, {
+			account = sdk.domainObjects.provide(KiloAccount, () => ({
 				initialState: accountState,
 				methods: {
 					signIn: () => {
@@ -139,12 +141,12 @@ export async function bootNotebookHost(options: NotebookHostOptions = {}) {
 					refresh: unused,
 					setOrganization: unused,
 				},
-			});
+			}));
 		},
 	});
 	const shellWeb: PluginEntry = definePlugin({
-		activate(sdk) {
-			theme = sdk.domainObjects.provide(Theme, {
+		register(sdk) {
+			theme = sdk.domainObjects.provide(Theme, () => ({
 				initialState: {
 					mode: options.mode ?? "light",
 					themeId: "kilo",
@@ -153,12 +155,12 @@ export async function bootNotebookHost(options: NotebookHostOptions = {}) {
 					shiki: "github-light",
 				},
 				methods: {},
-			});
+			}));
 		},
 	});
 	const workSessionsWeb: PluginEntry = definePlugin({
-		activate(sdk) {
-			sdk.domainObjects.provide(WorkSessionsWindow, {
+		register(sdk) {
+			sdk.domainObjects.provide(WorkSessionsWindow, () => ({
 				initialState: {
 					focus: null,
 					activeWorkSessionId: SESSION_ID,
@@ -172,14 +174,14 @@ export async function bootNotebookHost(options: NotebookHostOptions = {}) {
 					showView: () => undefined,
 					openPane: (input) => void openedPanes.push(input),
 				},
-			});
+			}));
 			sdk.context.set("workSessionActive", true);
 			sdk.context.set("paneTargetActive", true);
 		},
 	});
 	const notebookMain: PluginEntry = definePlugin({
-		activate(sdk) {
-			notebooks = sdk.domainObjects.provide(Notebooks, {
+		register(sdk) {
+			notebooks = sdk.domainObjects.provide(Notebooks, () => ({
 				initialState: { settings: options.settings ?? DEFAULT_NOTEBOOK_SETTINGS, dirty: {} },
 				methods: {
 					status: async () => {
@@ -209,7 +211,7 @@ export async function bootNotebookHost(options: NotebookHostOptions = {}) {
 						await fake.resolvePane?.(input);
 					},
 				},
-			});
+			}));
 		},
 	});
 	const core: PluginRegistration = { manifest: coreManifest, definitions: CORE_DEFINITIONS };

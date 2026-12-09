@@ -56,7 +56,7 @@ function provideRepository(
 	sdk: PluginSdk,
 	service: GitService,
 ): DomainObjectProvider<typeof Repository> {
-	return sdk.domainObjects.provide(Repository, {
+	return sdk.domainObjects.provide(Repository, () => ({
 		initialState: {},
 		methods: {
 			available: () => service.available(),
@@ -94,7 +94,7 @@ function provideRepository(
 				service.pullRequestContext(directory, baseBranch),
 			workingTreeStats: ({ directory }) => service.workingTreeStats(directory),
 		},
-	});
+	}));
 }
 
 /** Announces a renamed copy branch to windows (to refetch) and the person (a toast, when kilo.shell is here). */

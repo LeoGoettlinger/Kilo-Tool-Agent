@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
+import { KernelKeybindings } from "@kilo-desktop/kernel";
+
 import { chatPaneObject } from "../../contracts";
 import { agentPane, chatSummary } from "../../test/chat-host";
 import { FakeKiloServer, userMessage, type RecordedRequest } from "../../test/fake-kilo-server";
@@ -16,8 +18,8 @@ const textOf = (request: RecordedRequest) =>
 		.map((part) => part.text)
 		.join("");
 
-/** A chat that is working, with `texts` queued behind its turn. */
-async function queueBehindTurn(texts: readonly string[]) {
+/** A chat that is working, with `texts` queued behind its turn; `sendKey` overrides Enter to send. */
+async function queueBehindTurn(texts: readonly string[], sendKey?: string) {
 	const server = new FakeKiloServer();
 	server.addChat({
 		id: "ses_a",
@@ -25,11 +27,16 @@ async function queueBehindTurn(texts: readonly string[]) {
 		title: "Chat",
 		messages: [userMessage("ses_a", "msg_1", "Hello")],
 	});
-	await renderChat({
+	const host = await renderChat({
 		server,
 		pane: agentPane({ object: chatPaneObject("ses_a") }),
 		chats: [chatSummary("ses_a")],
 	});
+	if (sendKey) {
+		await host.host.renderer.kernelSdk.domainObjects
+			.get(KernelKeybindings)!
+			.methods.setOverride({ command: "kilo.chat/send-message", chord: sendKey });
+	}
 	await expect.element(page.getByText("Hello")).toBeVisible();
 	await vi.waitFor(() => expect(server.openStreams).toBe(1));
 	server.emit("session.status", { sessionID: "ses_a", status: { type: "busy" } });
@@ -116,6 +123,21 @@ describe("the composer's queue", () => {
 				"First, edited",
 			),
 		);
+	});
+
+	it("adds a line on Enter and saves on ⌘/Ctrl+Enter when that sends", async () => {
+		await queueBehindTurn(["First"], "Meta+Enter");
+
+		await expect.element(items().first().getByText("⌘", { exact: true })).toBeInTheDocument();
+		await items().first().getByTestId("kilo-composer-queue-edit").click();
+		await userEvent.keyboard("{Enter}more");
+		await expect
+			.element(page.getByTestId("kilo-composer-queue-edit-input"))
+			.toHaveValue("First\nmore");
+
+		await userEvent.keyboard("{Meta>}{Enter}{/Meta}");
+		await expect.element(page.getByTestId("kilo-composer-queue-editing")).not.toBeInTheDocument();
+		await expect.element(itemText(0)).toHaveTextContent("First more");
 	});
 
 	it("moves a queued prompt with the keyboard", async () => {

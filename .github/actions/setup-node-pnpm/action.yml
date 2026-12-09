@@ -1,8 +1,6 @@
 name: Setup Node and pnpm
 description: >
-  Install pnpm and Node using the repository .nvmrc and pnpm cache, with
-  GitHub Packages auth for the @anaconda scope. Callers must set
-  NODE_AUTH_TOKEN (typically secrets.ANACONDA_PACKAGES_TOKEN).
+  Install pnpm and Node using the repository .nvmrc and pnpm cache.
 
 inputs:
   pnpm-cache:
@@ -48,11 +46,9 @@ runs:
   using: composite
   steps:
     - name: Install Node
-      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version-file: .nvmrc
-        registry-url: https://npm.pkg.github.com
-        scope: "@anaconda"
 
     # pnpm comes from its GitHub release (sha256-verified against the digest
     # GitHub records for the asset) and is cached per version, instead of
@@ -154,7 +150,7 @@ runs:
       id: node-modules-key
       shell: bash
       env:
-        INPUTS_HASH: ${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', '.npmrc', '.nvmrc', 'package.json', '.github/actions/setup-node-pnpm/action.yml') }}
+        INPUTS_HASH: ${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', '.nvmrc', 'package.json', '.github/actions/setup-node-pnpm/action.yml') }}
         FILTERS_FILE: ${{ inputs.install-filters-file }}
       run: |
         scope=full
@@ -172,6 +168,7 @@ runs:
           echo "plugins/chat/opencode-sdk-compat/node_modules"
           echo "examples/*/node_modules"
           echo "e2e/node_modules"
+          echo "e2e/vendor/playwright-utils/node_modules"
           echo "EOF"
         } >> "$GITHUB_OUTPUT"
 
@@ -283,7 +280,7 @@ runs:
         FILTERS_FILE: ${{ inputs.install-filters-file }}
       run: |
         save=true
-        inputs=(pnpm-lock.yaml pnpm-workspace.yaml .npmrc .nvmrc package.json .github/actions/setup-node-pnpm/action.yml)
+        inputs=(pnpm-lock.yaml pnpm-workspace.yaml .nvmrc package.json .github/actions/setup-node-pnpm/action.yml)
         if [[ -n "$FILTERS_FILE" ]]; then inputs+=("$FILTERS_FILE"); fi
         case "$GITHUB_EVENT_NAME" in
           merge_group) save=false ;;

@@ -101,3 +101,6 @@ search it before inventing anything.
   mind.
 - A plugin requiring a higher layer.
 - Slow work in `activate`.
+- Subscribing to domain objects on the plugin's root `sdk` in `activate()`
+  instead of inside a domain object's factory (`ctx`), a mounted React view
+  (`RenderContribution`), or `implementWith`.

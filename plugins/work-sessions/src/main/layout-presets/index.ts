@@ -57,7 +57,7 @@ export async function activateLayoutPresets(
 		}
 	}
 
-	const layouts = sdk.domainObjects.provide(LayoutPresets, {
+	const layouts = sdk.domainObjects.provide(LayoutPresets, () => ({
 		initialState: snapshot(),
 		methods: {
 			save: ({ id, name, template, makeDefault }) => {
@@ -100,7 +100,7 @@ export async function activateLayoutPresets(
 				write({ ...current, defaultPresetId: id });
 			},
 		},
-	});
+	}));
 
 	function write(next: LayoutPresetsState): void {
 		store.set(next);

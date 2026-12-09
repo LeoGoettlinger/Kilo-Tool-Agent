@@ -108,7 +108,14 @@ describe.skipIf(!kiloExecutable)("forking a chat in the bundled Kilo CLI", () =>
 			});
 			void child.then(() => reject(new Error("kilo serve exited before listening")));
 		});
-		return { baseUrl, username: "kilo", password: PASSWORD, version: "", globalDirectory: home };
+		return {
+			baseUrl,
+			username: "kilo",
+			password: PASSWORD,
+			version: "",
+			globalDirectory: home,
+			gatewayOrigin: "https://api.kilo.ai",
+		};
 	}
 
 	function sdk() {

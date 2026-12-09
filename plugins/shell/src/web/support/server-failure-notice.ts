@@ -1,4 +1,4 @@
-import type { PluginSdk } from "@kilo-desktop/kernel";
+import type { DomainObjectAccess, PluginSdk } from "@kilo-desktop/kernel";
 import { KiloServer, type ServerStatus } from "@kilo-desktop/plugin-core/contracts";
 
 import { Notifications } from "../../contracts";
@@ -14,7 +14,9 @@ export const RESTART_SERVER_COMMAND = "kilo.shell/restart-server";
  * dismissed once the server is running again. Starting normally shows
  * nothing. Without kilo.shell's notifications (a browser build) it stays quiet.
  */
-export function noticeServerFailures(sdk: PluginSdk): void {
+export function noticeServerFailures(
+	sdk: Pick<PluginSdk, "logger" | "onDispose"> & { readonly domainObjects: DomainObjectAccess },
+): void {
 	let posted = false;
 	const notifications = () => sdk.domainObjects.get(Notifications);
 	const report = (failure: Promise<unknown>) =>
@@ -37,6 +39,7 @@ export function noticeServerFailures(sdk: PluginSdk): void {
 				level: "error",
 				title: "Kilo isn't running",
 				...(status.message ? { description: status.message } : {}),
+				...(status.detail ? { detail: status.detail } : {}),
 				action: { label: "Restart", command: RESTART_SERVER_COMMAND },
 			}),
 		);

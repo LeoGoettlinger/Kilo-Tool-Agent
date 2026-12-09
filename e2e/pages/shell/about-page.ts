@@ -33,7 +33,7 @@ export class AboutPage {
 	private readonly loadingPlaceholders = () =>
 		this.aboutSettings().locator('[data-slot="skeleton-text"]');
 	private readonly pageHeading = () => getLocatorByTestId("settings-section-heading");
-	private readonly pageDescription = () => this.aboutSettings().locator("header p");
+	private readonly pageDescription = () => getLocatorByTestId("settings-section-description");
 
 	private readonly versionSection = () => getLocatorByTestId("about-version");
 	private readonly versionNumber = () =>

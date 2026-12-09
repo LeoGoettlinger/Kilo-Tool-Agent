@@ -76,7 +76,10 @@ function ModelDetailsSection({ model }: { model: ModelCatalogEntry }) {
 }
 
 export function ModelDetailPane({
+	source,
 	model,
+	initialQuantizationId,
+	selectionKey,
 	hardware,
 	downloads,
 	addedCatalogArtifacts,
@@ -84,7 +87,11 @@ export function ModelDetailPane({
 	onCancelDownload,
 	onDeleteModel,
 }: {
+	/** The catalog the model comes from (its contribution key). */
+	source?: string | undefined;
 	model: ModelCatalogEntry;
+	initialQuantizationId?: string | undefined;
+	selectionKey?: string | number | undefined;
 	hardware: LocalInferenceHardwareProfile | undefined;
 	downloads: readonly ModelDownload[];
 	addedCatalogArtifacts: ReadonlyMap<string, LocalModel>;
@@ -118,8 +125,10 @@ export function ModelDetailPane({
 					</p>
 				</div>
 				<ModelDownloadSection
-					key={model.id}
+					key={`${source ?? ""}:${model.id}:${selectionKey ?? ""}`}
+					source={source}
 					model={model}
+					initialQuantizationId={initialQuantizationId}
 					hardware={hardware}
 					downloads={downloads}
 					addedCatalogArtifacts={addedCatalogArtifacts}

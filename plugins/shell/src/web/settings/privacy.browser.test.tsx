@@ -16,7 +16,7 @@ async function openPrivacy(
 	await renderShell([], {
 		desktop: options.desktop ?? true,
 		beforeRender: (main) => {
-			main.kernelSdk.domainObjects.provide(KernelOs, {
+			main.kernelSdk.domainObjects.provide(KernelOs, () => ({
 				initialState: {},
 				methods: {
 					openExternal,
@@ -24,12 +24,13 @@ async function openPrivacy(
 					showLogs: () => ({ revealed: true }),
 					logFilePath: () => "/logs/main.log",
 				},
-			});
+			}));
 			if (options.consent === undefined) return;
-			const consent = main.kernelSdk.domainObjects.provide(KernelDataCollection, {
+			const initialConsent = options.consent;
+			const consent = main.kernelSdk.domainObjects.provide(KernelDataCollection, () => ({
 				initialState: {
-					choice: options.consent,
-					allowed: options.consent,
+					choice: initialConsent,
+					allowed: initialConsent,
 					installationId: "install-1",
 					environment: "preview",
 				},
@@ -39,7 +40,7 @@ async function openPrivacy(
 						consent.setState({ ...consent.state, choice: allowed, allowed });
 					},
 				},
-			});
+			}));
 		},
 	});
 	if (options.desktop !== false) window.location.hash = "#/settings/privacy";

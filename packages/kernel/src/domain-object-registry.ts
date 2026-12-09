@@ -57,6 +57,58 @@ export interface DomainObjectTracker<TDomain extends AnyDomainObject> {
 	removed(): void;
 }
 
+/**
+ * Identifies the runtime actor listening to or calling a domain object.
+ * Permissions and window-caller checks always use `pluginId`; `kind` and `id`
+ * preserve which domain object or contribution inside that plugin owns the
+ * subscription.
+ */
+export type DomainObjectSubscriber =
+	| { readonly kind: "domain-object"; readonly id: QualifiedId; readonly pluginId: string }
+	| {
+			readonly kind: "contribution";
+			readonly id: QualifiedId;
+			readonly pointId: QualifiedId;
+			readonly pluginId: string;
+	  }
+	| { readonly kind: "plugin"; readonly id: string; readonly pluginId: string };
+
+/** Aggregated live subscription of one actor to one domain object in a process. */
+export interface DomainObjectSubscription {
+	readonly domainId: QualifiedId;
+	readonly subscriber: DomainObjectSubscriber;
+	/** True when this actor holds at least one `subscribe()` state listener. */
+	readonly state: boolean;
+	/** Distinct event names this actor listens to with `on(event, ...)`. */
+	readonly events: readonly string[];
+}
+
+function normalizeSubscriber(caller: string | DomainObjectSubscriber): DomainObjectSubscriber {
+	return typeof caller === "string" ? { kind: "plugin", id: caller, pluginId: caller } : caller;
+}
+
+function subscriberKey(subscriber: DomainObjectSubscriber): string {
+	return subscriber.kind === "contribution"
+		? `contribution:${subscriber.pointId}:${subscriber.id}`
+		: `${subscriber.kind}:${subscriber.id}`;
+}
+
+function subscriberLabel(subscriber: DomainObjectSubscriber): string {
+	return subscriber.kind === "contribution"
+		? `${subscriber.id} (${subscriber.pointId})`
+		: subscriber.id;
+}
+
+function hasSubscriber(
+	listeners: ReadonlyMap<unknown, DomainObjectSubscriber>,
+	key: string,
+): boolean {
+	for (const candidate of listeners.values()) {
+		if (subscriberKey(candidate) === key) return true;
+	}
+	return false;
+}
+
 interface InternalTracker {
 	added(): void;
 	removed(): void;
@@ -66,8 +118,8 @@ interface Entry {
 	readonly definition: AnyDomainObject;
 	readonly owner: string;
 	state: unknown;
-	readonly stateListeners: Set<(state: unknown) => void>;
-	readonly eventListeners: Map<string, Set<(payload: unknown) => void>>;
+	readonly stateListeners: Map<(state: unknown) => void, DomainObjectSubscriber>;
+	readonly eventListeners: Map<string, Map<(payload: unknown) => void, DomainObjectSubscriber>>;
 	/** Present only in the home process. */
 	readonly methods?: Readonly<
 		Record<string, (input: unknown, caller: DomainObjectCaller) => unknown>
@@ -137,6 +189,7 @@ export class DomainObjectRegistry {
 	readonly #changeListeners = new Set<
 		(id: QualifiedId, change: "provided" | "withdrawn") => void
 	>();
+	readonly #subscriptionListeners = new Set<() => void>();
 
 	constructor(options: DomainObjectRegistryOptions) {
 		this.#options = options;
@@ -195,6 +248,7 @@ export class DomainObjectRegistry {
 		pluginId: string,
 		domain: TDomain,
 		impl: DomainObjectImpl<TDomain>,
+		onReady?: (provider: DomainObjectProvider<TDomain>) => void,
 	): { provider: DomainObjectProvider<TDomain>; withdraw: () => void } {
 		const record = this.#options.domainObjects.get(domain.id);
 		if (!record) throw new KernelError("NOT_FOUND", `Unknown domain object "${domain.id}".`);
@@ -217,13 +271,11 @@ export class DomainObjectRegistry {
 			definition: record.definition,
 			owner: pluginId,
 			state: this.#validateState(record.definition, impl.initialState),
-			stateListeners: new Set(),
+			stateListeners: new Map(),
 			eventListeners: new Map(),
 			methods: impl.methods as Entry["methods"] & object,
 		};
 		this.#entries.set(domain.id, entry);
-		this.#broadcast(entry, CHANNELS.provided, { id: domain.id, state: entry.state });
-		this.#notifyTrackers(domain.id, "added");
 
 		const provider: DomainObjectProvider<TDomain> = {
 			get state() {
@@ -254,29 +306,33 @@ export class DomainObjectRegistry {
 			this.#remove(domain.id);
 			this.#broadcast(entry, CHANNELS.withdrawn, { id: domain.id });
 		};
+		onReady?.(provider);
+		this.#broadcast(entry, CHANNELS.provided, { id: domain.id, state: entry.state });
+		this.#notifyTrackers(domain.id, "added");
 		return { provider, withdraw };
 	}
 
 	/** A handle for `caller`, or null when no provider is available right now. */
 	get<TDomain extends AnyDomainObject>(
-		caller: string,
+		caller: string | DomainObjectSubscriber,
 		domain: TDomain,
 		track?: DomainObjectTrack,
 	): DomainObjectHandle<TDomain> | null {
 		const entry = this.#entries.get(domain.id);
 		if (!entry) return null;
-		return this.#handle<TDomain>(caller, entry, track);
+		return this.#handle<TDomain>(normalizeSubscriber(caller), entry, track);
 	}
 
 	track<TDomain extends AnyDomainObject>(
-		caller: string,
+		caller: string | DomainObjectSubscriber,
 		domain: TDomain,
 		tracker: DomainObjectTracker<TDomain>,
 		track?: DomainObjectTrack,
 	): () => void {
+		const subscriber = normalizeSubscriber(caller);
 		const wrapped: InternalTracker = {
 			added: () => {
-				const handle = this.get(caller, domain, track);
+				const handle = this.get(subscriber, domain, track);
 				if (handle) tracker.added(handle);
 			},
 			removed: () => tracker.removed(),
@@ -292,6 +348,53 @@ export class DomainObjectRegistry {
 	onChange(listener: (id: QualifiedId, change: "provided" | "withdrawn") => void): () => void {
 		this.#changeListeners.add(listener);
 		return () => this.#changeListeners.delete(listener);
+	}
+
+	/** Notified whenever the set of live actor subscriptions in this process changes. */
+	onSubscriptionsChange(listener: () => void): () => void {
+		this.#subscriptionListeners.add(listener);
+		return () => this.#subscriptionListeners.delete(listener);
+	}
+
+	/** Snapshot of active actor subscriptions in this process, sorted deterministically. */
+	subscriptions(): DomainObjectSubscription[] {
+		const result: DomainObjectSubscription[] = [];
+		for (const entry of this.#entries.values()) {
+			const grouped = new Map<
+				string,
+				{ subscriber: DomainObjectSubscriber; state: boolean; events: Set<string> }
+			>();
+			const bucket = (subscriber: DomainObjectSubscriber) => {
+				const key = subscriberKey(subscriber);
+				let record = grouped.get(key);
+				if (!record) {
+					record = { subscriber, state: false, events: new Set() };
+					grouped.set(key, record);
+				}
+				return record;
+			};
+			for (const subscriber of entry.stateListeners.values()) {
+				bucket(subscriber).state = true;
+			}
+			for (const [event, listeners] of entry.eventListeners) {
+				for (const subscriber of listeners.values()) {
+					bucket(subscriber).events.add(event);
+				}
+			}
+			for (const { subscriber, state, events } of grouped.values()) {
+				result.push({
+					domainId: entry.definition.id,
+					subscriber,
+					state,
+					events: [...events].sort(),
+				});
+			}
+		}
+		return result.sort(
+			(a, b) =>
+				a.domainId.localeCompare(b.domainId) ||
+				subscriberKey(a.subscriber).localeCompare(subscriberKey(b.subscriber)),
+		);
 	}
 
 	isProvided(domainId: QualifiedId): boolean {
@@ -318,10 +421,13 @@ export class DomainObjectRegistry {
 	}
 
 	#handle<TDomain extends AnyDomainObject>(
-		caller: string,
+		subscriber: DomainObjectSubscriber,
 		entry: Entry,
 		track?: DomainObjectTrack,
 	): DomainObjectHandle<TDomain> {
+		const caller = subscriber.pluginId;
+		const key = subscriberKey(subscriber);
+		const label = subscriberLabel(subscriber);
 		const register = (dispose: () => void) => track?.(dispose) ?? dispose;
 		const isolate =
 			(listener: (value: unknown) => void, source: string) =>
@@ -329,7 +435,7 @@ export class DomainObjectRegistry {
 				try {
 					listener(value);
 				} catch (error) {
-					this.#options.onListenerError?.(error, `"${caller}" ${source}`);
+					this.#options.onListenerError?.(error, `"${label}" ${source}`);
 				}
 			};
 		// One function per method name: React (and its compiler) memoizes on
@@ -352,26 +458,39 @@ export class DomainObjectRegistry {
 		return {
 			id: entry.definition.id,
 			getState: () => entry.state as DomainObjectState<TDomain>,
-			subscribe(listener) {
+			subscribe: (listener) => {
 				const wrapped = isolate(
 					listener as (state: unknown) => void,
 					`state listener on "${entry.definition.id}"`,
 				);
-				entry.stateListeners.add(wrapped);
-				return register(() => entry.stateListeners.delete(wrapped));
+				const existed = hasSubscriber(entry.stateListeners, key);
+				entry.stateListeners.set(wrapped, subscriber);
+				if (!existed) this.#notifySubscriptionsChange();
+				return register(() => {
+					if (!entry.stateListeners.delete(wrapped)) return;
+					if (this.#entries.get(entry.definition.id) !== entry) return;
+					if (!hasSubscriber(entry.stateListeners, key)) this.#notifySubscriptionsChange();
+				});
 			},
 			methods,
-			on(event, listener) {
-				const set = entry.eventListeners.get(event) ?? new Set();
+			on: (event, listener) => {
+				const listeners = entry.eventListeners.get(event) ?? new Map();
 				const wrapped = isolate(
 					listener as (payload: unknown) => void,
 					`listener for "${event}" on "${entry.definition.id}"`,
 				);
-				set.add(wrapped);
-				entry.eventListeners.set(event, set);
-				return register(() => set.delete(wrapped));
+				const existed = hasSubscriber(listeners, key);
+				listeners.set(wrapped, subscriber);
+				entry.eventListeners.set(event, listeners);
+				if (!existed) this.#notifySubscriptionsChange();
+				return register(() => {
+					if (!listeners.delete(wrapped)) return;
+					if (listeners.size === 0) entry.eventListeners.delete(event);
+					if (this.#entries.get(entry.definition.id) !== entry) return;
+					if (!hasSubscriber(listeners, key)) this.#notifySubscriptionsChange();
+				});
 			},
-			lookup: (key) => lookupIn(entry, key),
+			lookup: (lookupKey) => lookupIn(entry, lookupKey),
 		};
 	}
 
@@ -496,7 +615,7 @@ export class DomainObjectRegistry {
 			definition: record.definition,
 			owner: record.owner,
 			state,
-			stateListeners: new Set(),
+			stateListeners: new Map(),
 			eventListeners: new Map(),
 		});
 		this.#notifyTrackers(id, "added");
@@ -504,16 +623,31 @@ export class DomainObjectRegistry {
 
 	#setState(entry: Entry, state: unknown): void {
 		entry.state = state;
-		for (const listener of [...entry.stateListeners]) listener(state);
+		for (const listener of [...entry.stateListeners.keys()]) listener(state);
 	}
 
 	#deliverEvent(entry: Entry, event: string, payload: unknown): void {
-		for (const listener of [...(entry.eventListeners.get(event) ?? [])]) listener(payload);
+		for (const listener of [...(entry.eventListeners.get(event)?.keys() ?? [])]) listener(payload);
 	}
 
 	#remove(id: QualifiedId): void {
+		const entry = this.#entries.get(id);
 		this.#entries.delete(id);
+		const hadSubscribers =
+			entry !== undefined &&
+			(entry.stateListeners.size > 0 ||
+				[...entry.eventListeners.values()].some((listeners) => listeners.size > 0));
+		if (entry) {
+			entry.stateListeners.clear();
+			for (const listeners of entry.eventListeners.values()) listeners.clear();
+			entry.eventListeners.clear();
+		}
 		this.#notifyTrackers(id, "removed");
+		if (hadSubscribers) this.#notifySubscriptionsChange();
+	}
+
+	#notifySubscriptionsChange(): void {
+		for (const listener of [...this.#subscriptionListeners]) listener();
 	}
 
 	#broadcast(entry: Entry, channel: string, payload: unknown): void {

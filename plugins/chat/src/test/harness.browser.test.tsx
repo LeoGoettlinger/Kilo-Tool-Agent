@@ -23,7 +23,7 @@ function AgentPaneProbe({ pane }: PaneProps) {
 }
 
 const probeWeb = definePlugin({
-	activate(sdk) {
+	register(sdk) {
 		sdk.extensions.implement(PaneKind, "agent", { component: AgentPaneProbe });
 	},
 });

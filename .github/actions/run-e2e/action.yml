@@ -1,7 +1,7 @@
 name: Run Electron e2e
 description: >
   Package the desktop app for Playwright (inspect fuse enabled) and run the
-  e2e suite. Callers must set NODE_AUTH_TOKEN / ANACONDA_NPM_TOKEN.
+  e2e suite.
 
 inputs:
   script:
@@ -69,7 +69,13 @@ runs:
         E2E_GREP: ${{ inputs.grep }}
         E2E_SHARD: ${{ inputs.shard }}
         WORKERS: ${{ inputs.workers }}
+        INPUT_XVFB: ${{ inputs.xvfb }}
+        INPUT_SCRIPT: ${{ inputs.script }}
       run: |
+        case "$INPUT_SCRIPT" in
+          test:e2e|test:e2e:smoke) ;;
+          *) echo "::error::unsupported e2e script: $INPUT_SCRIPT"; exit 1 ;;
+        esac
         if [ -z "$WORKERS" ]; then
           cpus="$(nproc 2>/dev/null || sysctl -n hw.ncpu)"
           WORKERS=$(( cpus / 2 > 2 ? cpus / 2 : 2 ))
@@ -80,12 +86,11 @@ runs:
         # full-suite shard (merge queue) that collects nothing must fail.
         args=()
         if [ -n "$E2E_SHARD" ] && [ -n "$E2E_GREP" ]; then args+=(--pass-with-no-tests); fi
-        if [ "${{ inputs.xvfb }}" = "true" ]; then
-          xvfb-run --auto-servernum pnpm --filter @kilo-desktop/e2e run ${{ inputs.script }} "${args[@]}"
+        if [ "$INPUT_XVFB" = "true" ]; then
+          xvfb-run --auto-servernum pnpm --filter @kilo-desktop/e2e run "$INPUT_SCRIPT" "${args[@]}"
         else
-          pnpm --filter @kilo-desktop/e2e run ${{ inputs.script }} "${args[@]}"
+          pnpm --filter @kilo-desktop/e2e run "$INPUT_SCRIPT" "${args[@]}"
         fi
-
     - name: Report flaky tests
       if: ${{ !cancelled() }}
       shell: bash

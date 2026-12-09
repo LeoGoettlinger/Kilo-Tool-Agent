@@ -37,10 +37,13 @@ function coreWithModels(sdk: PluginSdk) {
 	const unused = async () => {
 		throw new Error("not used");
 	};
-	sdk.domainObjects.provide(Models, {
+	sdk.domainObjects.provide(Models, () => ({
 		initialState,
 		methods: {
 			connectAiProvider: unused,
+			authorizeAiProviderOAuth: unused,
+			completeAiProviderOAuth: unused,
+			cancelAiProviderOAuth: () => undefined,
 			disconnectAiProvider: unused,
 			saveCustomAiProvider: unused,
 			customAiProvider: async () => null,
@@ -52,7 +55,7 @@ function coreWithModels(sdk: PluginSdk) {
 			setFavorite: () => undefined,
 			setAutoFreeModels: () => undefined,
 		},
-	});
+	}));
 }
 
 describe("AI Providers settings", () => {
@@ -68,11 +71,22 @@ describe("AI Providers settings", () => {
 		const panels = page.getByTestId("ai-provider-panels");
 		await expect.element(panels.getByText("Local model server")).toBeVisible();
 		await expect.element(panels.getByText("Acme Gateway")).toBeVisible();
-		// As origin: "Add AI Provider" sits in the page header, and the panels
-		// are the first rows of the one providers panel, not a card above it.
-		const header = page.getByTestId("settings-section-heading").element().closest("header")!;
-		expect(header.contains(page.getByTestId("kilo-providers-add-provider").element())).toBe(true);
+		// As origin: "Add AI Provider" is the page's action, and the panels are
+		// the first rows of the one providers panel, not a card above it.
+		await expect
+			.element(page.getByTestId("settings-section-actions"))
+			.toContainElement(page.getByTestId("kilo-providers-add-provider").element());
 		const inventory = page.getByTestId("kilo-providers-inventory").element();
 		expect(inventory.firstElementChild).toBe(panels.element());
+	});
+
+	it("focuses the portaled Add AI Provider button when jumping to kilo.shell/add-ai-provider", async () => {
+		await renderShell([providerPanels()], { core: coreWithModels });
+		await page.getByTestId("nav-settings").click();
+		await page.getByTestId("settings-search").fill("add ai provider");
+
+		await page.getByTestId("settings-result-kilo.shell/add-ai-provider").click();
+
+		await expect.element(page.getByTestId("kilo-providers-add-provider")).toHaveFocus();
 	});
 });

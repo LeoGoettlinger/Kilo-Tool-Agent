@@ -293,7 +293,7 @@ describe("permission requests", () => {
 						},
 						{
 							main: {
-								activate(sdk) {
+								register(sdk) {
 									sdk.extensions.implement(
 										Tool,
 										"install",
@@ -306,7 +306,7 @@ describe("permission requests", () => {
 								},
 							},
 							web: {
-								activate(sdk) {
+								register(sdk) {
 									sdk.extensions.implement(PermissionRenderer, "install", {
 										permissionTitle: () => "installing packages",
 										PermissionDetail: InstallDetail,
@@ -362,7 +362,7 @@ describe("permission requests", () => {
 					{ "kilo.chat/permission-renderer": [{ id: "run", permissions: ["acme_execute"] }] },
 					{
 						web: {
-							activate(sdk) {
+							register(sdk) {
 								sdk.extensions.implement(PermissionRenderer, "run", {
 									PermissionDetail: ({ request }: PermissionDetailProps) => (
 										<p data-qa-id="acme-run-detail">{request.permission}</p>
@@ -395,7 +395,7 @@ describe("permission requests", () => {
 					{ "kilo.chat/permission-renderer": [{ id: "run", permissions: ["acme_execute"] }] },
 					{
 						web: {
-							activate(sdk) {
+							register(sdk) {
 								sdk.extensions.implement(PermissionRenderer, "run", {
 									showPatterns: () => false,
 									PermissionDetail: ({ request }: PermissionDetailProps) => (
@@ -433,7 +433,7 @@ describe("agent questions", () => {
 					{ "kilo.chat/permission-renderer": [{ id: "guard" }] },
 					{
 						web: {
-							activate(sdk) {
+							register(sdk) {
 								sdk.extensions.implement(PermissionRenderer, "guard", {
 									optionWarning: (option) =>
 										option.description?.includes("local file") ? "Risky." : undefined,

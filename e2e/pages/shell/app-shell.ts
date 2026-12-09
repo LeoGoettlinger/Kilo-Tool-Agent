@@ -33,6 +33,12 @@ export class AppShellPage {
 		await click(getLocatorByTestId("nav-settings"));
 	}
 
+	/** Opens Settings only when it is not already open (`nav-settings` toggles). */
+	async openSettingsIfClosed(): Promise<void> {
+		if (await getLocatorByTestId("settings-sidebar").isVisible()) return;
+		await this.openSettings();
+	}
+
 	async verifyCustomProtocolBoot(): Promise<void> {
 		// Use the utils page singleton (not barrel getURL/waitForFunction) — those named
 		// exports resolve as non-functions under Playwright's CJS interop on CI.
@@ -53,8 +59,8 @@ export class AppShellPage {
 
 	async verifyAppearanceSettings(): Promise<void> {
 		await expectElementToBeVisible(
-			getLocatorByTestId("settings-back"),
-			"Settings should take over the siderail with a back-to-app control",
+			getLocatorByTestId("settings-close"),
+			"Settings should open as a modal with a close control",
 		);
 		await expectElementToBeVisible(
 			getLocatorByTestId("settings-page"),
@@ -63,7 +69,7 @@ export class AppShellPage {
 		await click(getLocatorByTestId("settings-section-appearance"));
 		await expectElementToBeVisible(
 			getLocatorByTestId("appearance-settings"),
-			"Appearance settings should open from the settings siderail",
+			"Appearance settings should open from the settings rail",
 		);
 		await expectElementToBeVisible(
 			getLocatorByTestId("appearance-theme"),
@@ -123,6 +129,9 @@ export class AppShellPage {
 	}
 
 	async leaveSettings(): Promise<void> {
-		await click(getLocatorByTestId("settings-back"));
+		await click(getLocatorByTestId("settings-close"));
+		await expectElementToBeHidden(getLocatorByTestId("settings-modal"), {
+			message: "Closing Settings should dismiss the modal",
+		});
 	}
 }

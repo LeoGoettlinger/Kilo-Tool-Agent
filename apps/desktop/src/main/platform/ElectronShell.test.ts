@@ -1,14 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { openExternal, showItemInFolder, writeText } = vi.hoisted(() => ({
+const { openExternal, showItemInFolder, trashItem, writeText } = vi.hoisted(() => ({
 	openExternal: vi.fn(),
 	showItemInFolder: vi.fn(),
+	trashItem: vi.fn(),
 	writeText: vi.fn(),
 }));
 
 vi.mock("electron", () => ({
 	clipboard: { writeText },
-	shell: { openExternal, showItemInFolder },
+	shell: { openExternal, showItemInFolder, trashItem },
 }));
 
 import { ElectronShell, parseSafeExternalUrl } from "./ElectronShell.js";
@@ -17,6 +18,7 @@ describe("ElectronShell", () => {
 	beforeEach(() => {
 		openExternal.mockReset();
 		showItemInFolder.mockReset();
+		trashItem.mockReset();
 		writeText.mockReset();
 	});
 
@@ -67,5 +69,17 @@ describe("ElectronShell", () => {
 		expect(adapter.showItemInFolder("/models/missing.gguf")).toBe(false);
 		expect(showItemInFolder).toHaveBeenCalledTimes(2);
 		expect(showItemInFolder).toHaveBeenCalledWith("/models/tiny.gguf");
+	});
+
+	it("moves absolute paths to the trash and reports failures", async () => {
+		trashItem.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("locked"));
+		const adapter = new ElectronShell();
+
+		await expect(adapter.trashItem("/work/a.txt")).resolves.toBe(true);
+		await expect(adapter.trashItem("/work/locked.txt")).resolves.toBe(false);
+		await expect(adapter.trashItem("relative.txt")).resolves.toBe(false);
+		await expect(adapter.trashItem("/work/a\n.txt")).resolves.toBe(false);
+		expect(trashItem).toHaveBeenCalledTimes(2);
+		expect(trashItem).toHaveBeenCalledWith("/work/a.txt");
 	});
 });

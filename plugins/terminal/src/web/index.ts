@@ -14,7 +14,7 @@ export { TerminalIcon, TerminalView } from "./TerminalView";
  * origin's shortcut did.
  */
 export const terminalWebEntry = definePlugin({
-	activate(sdk) {
+	register(sdk) {
 		sdk.extensions.implement(PaneKind, "terminal", { component: TerminalView, icon: TerminalIcon });
 		sdk.extensions.implement(KernelCommand, "clear", clearFocusedTerminal);
 		sdk.extensions.implement(KernelCommand, "new", () => openTerminal(sdk));

@@ -71,6 +71,7 @@ export function BoardColumnHeader({
 	const [renaming, setRenaming] = useState(false);
 	const [confirmingDelete, setConfirmingDelete] = useState(false);
 	const headerRef = useRef<HTMLElement>(null);
+	const suppressMenuFocusReturnRef = useRef(false);
 
 	const [namingRequested, setNamingRequested] = useState(false);
 	if (namingRequested !== startNaming) {
@@ -145,10 +146,23 @@ export function BoardColumnHeader({
 						>
 							<EllipsisIcon />
 						</DropdownMenuTrigger>
-						<DropdownMenuContent align="end">
+						<DropdownMenuContent
+							align="end"
+							// Unmounting the menu as Rename mounts the input makes Base UI's
+							// FloatingFocusManager fall back to an earlier popup's trigger in a
+							// microtask, which blurs the input closed unless return-focus is suppressed.
+							finalFocus={() => {
+								if (!suppressMenuFocusReturnRef.current) return true;
+								suppressMenuFocusReturnRef.current = false;
+								return false;
+							}}
+						>
 							<DropdownMenuItem
 								data-qa-id="workspace-board-column-rename-action"
-								onClick={() => setRenaming(true)}
+								onClick={() => {
+									suppressMenuFocusReturnRef.current = true;
+									setRenaming(true);
+								}}
 							>
 								<PencilIcon />
 								Rename

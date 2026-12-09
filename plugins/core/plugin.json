@@ -3,10 +3,10 @@
 	"id": "kilo.core",
 	"displayName": "Kilo",
 	"version": "1.0.0",
-	"description": "The Kilo server and everything it knows: identity, terms, AI providers and models, chats and tools.",
+	"description": "Kilo's agent runtime, account services, tools and native email integration.",
 	"main": "./src/main/index.ts",
 	"permissions": {
-		"host": ["os", "windows"]
+		"host": ["os", "windows", "keychain"]
 	},
 	"contextKeys": [
 		{
@@ -72,6 +72,11 @@
 			"id": "work-style",
 			"home": "main",
 			"description": "The work style: permission rules written to the user's global Kilo config."
+		},
+		{
+			"id": "mail-accounts",
+			"home": "main",
+			"description": "Authorized email account and per-account automation policy."
 		}
 	],
 	"extensionPoints": [
@@ -113,6 +118,16 @@
 	],
 	"contributes": {
 		"extensions": {
+			"kilo.core/tool": [
+				{ "id": "mail_search", "title": "Search email", "readOnly": true },
+				{ "id": "mail_read", "title": "Read email", "readOnly": true },
+				{ "id": "mail_send", "title": "Send email", "destructive": true },
+				{ "id": "mail_draft_list", "title": "List email drafts", "readOnly": true },
+				{ "id": "mail_draft_save", "title": "Save email draft", "destructive": true },
+				{ "id": "mail_draft_update", "title": "Update email draft", "destructive": true },
+				{ "id": "mail_draft_delete", "title": "Delete email draft", "destructive": true }
+			],
+			"kilo.core/tool-approval": [{ "id": "mail-policy" }],
 			"kernel/identity-provider": [
 				{
 					"id": "kilo-account"
@@ -159,25 +174,6 @@
 			],
 			"kernel/service": [
 				{
-					"id": "config-sync",
-					"title": "Kilo configuration",
-					"kind": "task",
-					"startOn": "activation",
-					"restart": {
-						"policy": "never"
-					}
-				},
-				{
-					"id": "tool-gateway",
-					"title": "Agent tools",
-					"kind": "daemon",
-					"startOn": "activation",
-					"restart": {
-						"policy": "on-failure",
-						"maxRetries": 3
-					}
-				},
-				{
 					"id": "server",
 					"title": "Kilo server",
 					"kind": "daemon",
@@ -189,24 +185,6 @@
 					"stopTimeoutMs": 7000,
 					"when": {
 						"all": ["kilo.core/termsAccepted"]
-					}
-				},
-				{
-					"id": "launchdarkly",
-					"title": "Feature flags",
-					"kind": "daemon",
-					"startOn": "activation",
-					"restart": {
-						"policy": "never"
-					}
-				},
-				{
-					"id": "posthog",
-					"title": "Usage analytics",
-					"kind": "daemon",
-					"startOn": "window-shown",
-					"restart": {
-						"policy": "never"
 					}
 				}
 			]

@@ -16,15 +16,34 @@
 		"kilo.work-sessions/window": "optional",
 		"kilo.work-sessions/pane-kind": "optional",
 		"kilo.work-sessions/opener": "optional",
+		"kilo.work-sessions/resource-action": "optional",
+		"kilo.chat/composer": "optional",
 		"kilo.chat/composer-mention": "optional",
 		"kilo.chat/markdown-extension": "optional",
-		"kilo.shell/theme": "optional"
+		"kilo.shell/theme": "optional",
+		"kilo.shell/takeover": "optional",
+		"kilo.shell/reading": "optional",
+		"kilo.shell/reading-presets": "optional",
+		"kilo.shell/reading-usage": "optional",
+		"kilo.shell/notifications": "optional",
+		"kilo.shell/appearance": "optional",
+		"kilo.shell/navigation": "optional",
+		"kernel/trash": "optional",
+		"kernel/windows": "optional"
+	},
+	"permissions": {
+		"host": ["trash"]
 	},
 	"domainObjects": [
 		{
 			"id": "documents",
 			"home": "main",
 			"description": "Listing, reading and saving files inside workspace folders."
+		},
+		{
+			"id": "open-files",
+			"home": "main",
+			"description": "The files Files panes show in every window, and whether they hold unsaved edits."
 		}
 	],
 	"contributes": {
@@ -38,6 +57,20 @@
 					"keybinding": "Mod+Shift+E",
 					"when": {
 						"all": ["kilo.work-sessions/paneTargetActive"]
+					}
+				},
+				{
+					"id": "toggle-focus",
+					"title": "Read",
+					"category": "Reading",
+					"order": 0,
+					"keybinding": {
+						"mac": "Mod+Shift+F",
+						"default": "Ctrl+Shift+F"
+					},
+					"when": {
+						"all": ["kilo.files/focusAvailable"],
+						"none": ["kernel/secondaryWindow", "kilo.chat/focusAvailable"]
 					}
 				}
 			],
@@ -72,6 +105,20 @@
 					"title": "Files"
 				}
 			],
+			"kilo.work-sessions/resource-action": [
+				{
+					"id": "open-with",
+					"title": "Open with",
+					"group": "open",
+					"order": 10
+				},
+				{
+					"id": "add-to-chat",
+					"title": "Add to chat",
+					"group": "chat",
+					"order": 10
+				}
+			],
 			"kilo.chat/markdown-extension": [
 				{
 					"id": "file-links"
@@ -92,8 +139,41 @@
 				{
 					"id": "notebook-opened",
 					"name": "Notebook Opened"
+				},
+				{
+					"id": "focus-entered",
+					"name": "Focus Entered"
+				},
+				{
+					"id": "focus-exited",
+					"name": "Focus Exited"
+				},
+				{
+					"id": "focus-entry-failed",
+					"name": "Focus Entry Failed"
+				},
+				{
+					"id": "reading-control-opened",
+					"name": "Reading Control Opened"
+				},
+				{
+					"id": "reading-setting-changed",
+					"name": "Reading Setting Changed"
+				}
+			],
+			"kilo.shell/takeover": [
+				{
+					"id": "focus",
+					"title": "Reading"
 				}
 			]
 		}
-	}
+	},
+	"contextKeys": [
+		{
+			"id": "focusAvailable",
+			"scope": "window",
+			"description": "True while the active pane in this window shows rendered Markdown that can be read in Focus, or Focus is open."
+		}
+	]
 }

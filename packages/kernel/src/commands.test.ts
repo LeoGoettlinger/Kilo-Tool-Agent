@@ -24,7 +24,7 @@ function commandPlugin(
 ) {
 	return testPlugin(id, {
 		manifest: { contributes: { extensions: { "kernel/command": commands } }, ...manifest },
-		entry: { activate },
+		entry: { register: activate },
 	});
 }
 
@@ -275,6 +275,77 @@ describe("resolveKeybindings", () => {
 		expect(result.byCommand).toEqual({ "c/send": ["Enter"], "a/confirm": ["Enter"] });
 		expect(result.bindings).toEqual({ Enter: ["a/confirm"] });
 		expect(result.conflicts).toEqual([]);
+	});
+
+	it("gives a following command its choice at the position of the leader's pick", () => {
+		const commands = [
+			{
+				key: "c/send",
+				scoped: false,
+				metadata: {
+					keybinding: "Enter",
+					keybindingChoices: ["Enter", "Mod+Enter"],
+					handledLocally: true,
+				},
+			},
+			{
+				key: "c/new-line",
+				scoped: false,
+				metadata: {
+					keybinding: "Shift+Enter",
+					keybindingChoices: ["Shift+Enter", "Enter"],
+					keybindingFollows: "c/send",
+					handledLocally: true,
+				},
+			},
+		];
+		const resolve = (overrides: Record<string, string | null>) =>
+			resolveKeybindings({ commands, overrides, platform: "mac" }).byCommand;
+
+		expect(resolve({})).toEqual({ "c/send": ["Enter"], "c/new-line": ["Shift+Enter"] });
+		expect(resolve({ "c/send": "Meta+Enter" })).toEqual({
+			"c/send": ["Meta+Enter"],
+			"c/new-line": ["Enter"],
+		});
+	});
+
+	it("keeps leader and follower positions when a choice doesn't resolve on this platform", () => {
+		const result = resolveKeybindings({
+			commands: [
+				{
+					key: "c/send",
+					scoped: false,
+					metadata: {
+						keybinding: "Enter",
+						keybindingChoices: [{ mac: "Ctrl+Enter" }, "Enter", "Mod+Enter"],
+						handledLocally: true,
+					},
+				},
+				{
+					key: "c/new-line",
+					scoped: false,
+					metadata: {
+						keybinding: "Shift+Enter",
+						keybindingChoices: ["Alt+Enter", "Shift+Enter", "Enter"],
+						keybindingFollows: "c/send",
+						handledLocally: true,
+					},
+				},
+			],
+			overrides: { "c/send": "Ctrl+Enter" },
+			platform: "linux",
+		});
+
+		expect(result.byCommand["c/new-line"]).toEqual(["Enter"]);
+	});
+
+	it("refuses key choices on a command whose owner doesn't handle the key", () => {
+		const parse = (metadata: Record<string, unknown>) =>
+			KernelCommand.metadata.safeParse({ title: "Send", keybinding: "Enter", ...metadata }).success;
+
+		expect(parse({ keybindingChoices: ["Enter", "Mod+Enter"] })).toBe(false);
+		expect(parse({ handledLocally: true, keybindingFollows: "c/send" })).toBe(false);
+		expect(parse({ handledLocally: true, keybindingChoices: ["Enter", "Mod+Enter"] })).toBe(true);
 	});
 
 	it("binds conditional commands alongside the owner without contesting the chord", () => {

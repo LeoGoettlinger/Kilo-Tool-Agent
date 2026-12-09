@@ -144,7 +144,7 @@ describe("browser-mode host primitives", () => {
 						contributes: { extensions: { "kernel/quit": [{ id: "busy" }] } },
 					}),
 					entry: definePlugin({
-						activate: (sdk) => {
+						register: (sdk) => {
 							sdk.extensions.implement(KernelQuit, "busy", () => ({ ask: "A build is running." }));
 						},
 					}),

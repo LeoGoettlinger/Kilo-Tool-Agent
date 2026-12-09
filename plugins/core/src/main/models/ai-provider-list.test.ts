@@ -167,8 +167,8 @@ describe("mapAiProviderList", () => {
 		});
 
 		expect(Object.keys(aiProviders).toSorted()).toEqual([
+			"amazon-bedrock",
 			"anthropic",
-			"deepseek",
 			"google",
 			"kilo",
 			"openai",
@@ -312,5 +312,70 @@ describe("mapAiProviderList", () => {
 		});
 		expect(models["acme/m"]).not.toHaveProperty("contextWindow");
 		expect(models["acme/m"]).not.toHaveProperty("maxOutputTokens");
+	});
+
+	it("maps provider auth methods, description, priority, and treats OAuth-backed custom source as disconnectable oauth", () => {
+		const openaiOauth = provider("openai", "custom", {
+			name: "OpenAI",
+			description: "GPT and reasoning models",
+			metadata: { priority: 2 },
+		});
+		const bedrock = provider("amazon-bedrock", "custom", {
+			name: "Amazon Bedrock",
+			env: ["AWS_ACCESS_KEY_ID"],
+		});
+		const authMethods = {
+			openai: [
+				{ type: "oauth" as const, label: "ChatGPT Pro/Plus (browser)" },
+				{ type: "oauth" as const, label: "ChatGPT Pro/Plus (headless)" },
+				{ type: "api" as const, label: "Manually enter API Key" },
+			],
+		};
+
+		const { aiProviders } = mapAiProviderList({
+			list: { all: [openaiOauth, bedrock], connected: ["openai", "amazon-bedrock"] },
+			config: {},
+			contributed: new Set(),
+			authMethods,
+		});
+
+		expect(aiProviders.openai).toMatchObject({
+			id: "openai",
+			name: "OpenAI",
+			description: "GPT and reasoning models",
+			priority: 2,
+			connected: true,
+			source: "oauth",
+			canDisconnect: true,
+			authMethods: authMethods.openai,
+		});
+		expect(aiProviders["amazon-bedrock"]).toMatchObject({
+			source: "env",
+			canDisconnect: false,
+		});
+		expect(providersSchema.safeParse(aiProviders).success).toBe(true);
+	});
+
+	it("drops malformed auth method payloads per provider so state validation stays valid", () => {
+		const valid = provider("openai", "api", { name: "OpenAI" });
+		const malformed = provider("acme", "api", { name: "Acme" });
+		const { aiProviders } = mapAiProviderList({
+			list: { all: [valid, malformed], connected: ["openai", "acme"] },
+			config: {},
+			contributed: new Set(),
+			authMethods: {
+				openai: [{ type: "oauth", label: "ChatGPT Pro/Plus (browser)" }],
+				acme: [
+					{
+						type: "unknown-method" as unknown as "api",
+						label: "Future method",
+					},
+				],
+			},
+		});
+
+		expect(aiProviders.openai?.authMethods).toHaveLength(1);
+		expect(aiProviders.acme?.authMethods).toBeUndefined();
+		expect(providersSchema.safeParse(aiProviders).success).toBe(true);
 	});
 });

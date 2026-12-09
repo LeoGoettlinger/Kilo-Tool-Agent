@@ -19,7 +19,7 @@ describe("renderer kernel in safe mode", () => {
 			windowId: "main",
 			platform: "mac",
 			transport: transports.connectRenderer("main"),
-			registrations: [testPlugin("acme.ui", { entry: { activate } })],
+			registrations: [testPlugin("acme.ui", { entry: { register: activate } })],
 		});
 
 		await renderer.activate();

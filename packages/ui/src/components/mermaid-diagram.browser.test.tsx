@@ -5,6 +5,7 @@ import { page } from "vitest/browser";
 
 import { MarkdownContent } from "./markdown-content.js";
 import { createMermaidMarkdownExtension, MermaidDiagram } from "./mermaid-diagram.js";
+import { sanitizeMermaidSvg } from "./mermaid-renderer.js";
 
 afterEach(cleanup);
 
@@ -62,5 +63,28 @@ describe("createMermaidMarkdownExtension", () => {
 		);
 
 		expect(document.querySelector("pre > code.language-py")?.textContent).toBe("print(1)");
+	});
+});
+
+describe("sanitizeMermaidSvg", () => {
+	it("strips external paint references and unsafe styles while keeping local references", () => {
+		const fragment = sanitizeMermaidSvg(
+			`<svg xmlns="http://www.w3.org/2000/svg">` +
+				`<rect id="a" fill="url(https://evil.example/a)" stroke="url(#local-grad)" ` +
+				`style="position: fixed; fill: red; background-image: url(https://evil.example/b)" />` +
+				`<a href="https://evil.example"><text>link</text></a>` +
+				`<foreignObject><div>html</div></foreignObject>` +
+				`</svg>`,
+		);
+
+		const rect = fragment.querySelector("rect");
+		expect(rect).not.toBeNull();
+		expect(rect?.getAttribute("fill")).toBeNull();
+		expect(rect?.getAttribute("stroke")).toBe("url(#local-grad)");
+		expect(rect?.getAttribute("style")).toContain("fill: red");
+		expect(rect?.getAttribute("style")).not.toContain("position");
+		expect(rect?.getAttribute("style")).not.toContain("evil.example");
+		expect(fragment.querySelector("a")).toBeNull();
+		expect(fragment.querySelector("foreignObject")).toBeNull();
 	});
 });

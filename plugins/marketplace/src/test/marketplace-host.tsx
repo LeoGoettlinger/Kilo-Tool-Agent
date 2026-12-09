@@ -66,29 +66,30 @@ const workSessionsMain = (activeId: string | null): PluginRegistration => ({
 	manifest: workSessionsManifest,
 	definitions: WORK_SESSIONS_DEFINITIONS,
 	entry: definePlugin({
-		activate(sdk) {
-			sdk.domainObjects.provide(Workspaces, {
+		register(sdk) {
+			sdk.domainObjects.provide(Workspaces, () => ({
 				initialState: { workspaces: [], activeId, unavailableFolderIds: [] },
 				methods: new Proxy({}, { get: () => unused }) as never,
-			});
+			}));
 		},
 	}),
 });
 
 const chatWeb = (startNewChat: NonNullable<MarketplaceHostOptions["startNewChat"]>) =>
 	definePlugin({
-		activate(sdk) {
-			sdk.domainObjects.provide(Composer, {
+		register(sdk) {
+			sdk.domainObjects.provide(Composer, () => ({
 				initialState: { focusedWorkSessionId: null },
 				methods: {
 					focus: unused,
 					insert: unused,
+					insertMention: unused,
 					startChat: async (input) => {
 						await startNewChat({ text: input.text });
 						return { workSessionId: "wses_1" };
 					},
 				},
-			});
+			}));
 		},
 	});
 
@@ -105,7 +106,7 @@ export async function bootMarketplaceHost(options: MarketplaceHostOptions) {
 	const copyText = vi.fn((_text: string) => undefined);
 
 	const marketplaceMain = definePlugin({
-		activate(sdk) {
+		register(sdk) {
 			const methods = Object.fromEntries(
 				Object.entries(options.handlers).map(([name, handler]) => [
 					name,
@@ -118,13 +119,13 @@ export async function bootMarketplaceHost(options: MarketplaceHostOptions) {
 					},
 				]),
 			) as unknown as MarketplaceHandlers;
-			sdk.domainObjects.provide(Marketplace, { initialState: {}, methods });
+			sdk.domainObjects.provide(Marketplace, () => ({ initialState: {}, methods }));
 		},
 	});
 	const telemetrySink = testPlugin("test.telemetry-sink", {
 		manifest: { contributes: { extensions: { "kernel/telemetry-sink": [{ id: "sink" }] } } },
 		entry: {
-			activate: (sdk) => {
+			register: (sdk) => {
 				sdk.extensions.implement(KernelTelemetrySink, "sink", {
 					deliver: ({ name, data }) => void tracked.push({ event: name, data }),
 				});
@@ -158,11 +159,11 @@ export async function bootMarketplaceHost(options: MarketplaceHostOptions) {
 				manifest,
 				definitions: MARKETPLACE_DEFINITIONS,
 				// Always a window entry: main only takes window calls from plugins that run there.
-				entry: options.webEntry ?? definePlugin({ activate: () => {} }),
+				entry: options.webEntry ?? definePlugin({ register: () => {} }),
 			},
 		],
 	});
-	main.kernelSdk.domainObjects.provide(KernelOs, {
+	main.kernelSdk.domainObjects.provide(KernelOs, () => ({
 		initialState: {},
 		methods: {
 			openExternal: ({ url }) => {
@@ -173,15 +174,15 @@ export async function bootMarketplaceHost(options: MarketplaceHostOptions) {
 			showLogs: () => ({ revealed: true }),
 			logFilePath: () => "/logs/main.log",
 		},
-	});
-	main.kernelSdk.domainObjects.provide(KernelClipboard, {
+	}));
+	main.kernelSdk.domainObjects.provide(KernelClipboard, () => ({
 		initialState: {},
 		methods: { writeText: ({ text }) => copyText(text) },
-	});
-	main.kernelSdk.domainObjects.provide(KernelDataCollection, {
+	}));
+	main.kernelSdk.domainObjects.provide(KernelDataCollection, () => ({
 		initialState: { choice: true, allowed: true, installationId: "i", environment: "test" },
 		methods: { setChoice: () => {} },
-	});
+	}));
 	await main.flush();
 
 	const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });

@@ -10,7 +10,7 @@ import {
 	PermissionAutoAnswer,
 } from "@kilo-desktop/plugin-work-sessions/contracts";
 
-import { AutoApprove, needsPerson, neverAutoReplied, type ApprovalMode } from "../../contracts";
+import { AutoApprove, willAutoAnswerPermission, type ApprovalMode } from "../../contracts";
 import { useOptionalExtensions } from "../optional-extensions";
 
 const NOTHING_HELD: readonly string[] = [];
@@ -40,13 +40,11 @@ export function autoAnswers(
 	request: Pick<OpenCodePermissionRequest, "permission" | "metadata">,
 	rules: AutoAnswerRules,
 ): boolean {
-	if (rules.mode === "auto") return !needsPerson(request.metadata);
-	return (
-		!rules.signedIn &&
-		rules.signInTools.has(request.permission) &&
-		!neverAutoReplied(request.metadata) &&
-		request.metadata["skillShell"] !== true
-	);
+	return willAutoAnswerPermission(request.metadata, {
+		mode: rules.mode,
+		signedIn: rules.signedIn,
+		matchesSignInTool: rules.signInTools.has(request.permission),
+	});
 }
 
 /**

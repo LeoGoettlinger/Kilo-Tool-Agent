@@ -43,6 +43,7 @@ export default defineConfig({
 						"react/jsx-dev-runtime",
 						"@tanstack/react-query",
 						"@tanstack/react-router",
+						"@tanstack/react-virtual",
 						"@testing-library/react",
 						"@base-ui/react/button",
 						"@base-ui/react/dialog",

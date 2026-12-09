@@ -130,6 +130,9 @@ async function deleteManagedModelFile(
 		if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
 	}
 	await rm(candidate, { force: true });
+	// A multi-file catalog download (shards, draft, projector) owns its whole folder.
+	const folder = path.dirname(candidate);
+	if (isWithinDirectory(managedRoot, folder)) await rm(folder, { force: true, recursive: true });
 	if (!originLink) return;
 	await rm(originLink, { force: true }).catch((error: unknown) =>
 		logger.warn(

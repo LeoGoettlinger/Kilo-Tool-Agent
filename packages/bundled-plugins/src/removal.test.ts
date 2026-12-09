@@ -37,7 +37,7 @@ describe("pluginRemovals", () => {
 
 describe("entriesWithout", () => {
 	it("drops the entries of removed plugins", () => {
-		const entry = definePlugin({ activate: () => {} });
+		const entry = definePlugin({ register: () => {} });
 
 		expect(entriesWithout({ "acme.a": entry, "acme.b": entry }, ["acme.a"])).toEqual({
 			"acme.b": entry,

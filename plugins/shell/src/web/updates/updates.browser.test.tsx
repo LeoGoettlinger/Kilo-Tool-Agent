@@ -112,7 +112,7 @@ async function renderApp(
 		flags: { [UPDATE_TRACK_SWITCHER_FLAG]: options.flag !== false },
 		shellMain: { legalResources: () => options.resources ?? packagedResources({}) },
 		beforeRender: (main) => {
-			main.kernelSdk.domainObjects.provide(KernelOs, {
+			main.kernelSdk.domainObjects.provide(KernelOs, () => ({
 				initialState: {},
 				methods: {
 					openExternal: ({ url }) => options.os?.openExternal?.(url) ?? true,
@@ -120,7 +120,7 @@ async function renderApp(
 					showLogs: () => ({ revealed: true }),
 					logFilePath: () => "/user-data/logs/main.log",
 				},
-			});
+			}));
 			if (options.state !== null)
 				provideUpdater(main, options.state ?? downloadedState, options.updater ?? {});
 		},
@@ -132,7 +132,7 @@ async function renderApp(
 function provideUpdater(main: MainKernel, initialState: UpdateState, fake: UpdaterFake): void {
 	const updater: DomainObjectProvider<typeof KernelUpdater> = main.kernelSdk.domainObjects.provide(
 		KernelUpdater,
-		{
+		() => ({
 			initialState,
 			methods: {
 				check: () => settle(fake.check?.() ?? { accepted: true, state: current() }),
@@ -140,7 +140,7 @@ function provideUpdater(main: MainKernel, initialState: UpdateState, fake: Updat
 					settle(fake.setTrack?.(track) ?? { accepted: false, state: current() }),
 				install: () => settle(fake.install?.() ?? { accepted: true, state: current() }),
 			},
-		},
+		}),
 	);
 	const current = () => updater.state;
 	const settle = async (result: ActionResult | Promise<ActionResult>) => {
@@ -267,7 +267,7 @@ describe("update-ready notice on its own", () => {
 	it("renders through the sidebar-notice point without the shell's window", async () => {
 		cleanup();
 		const host = await createPluginHost(
-			[{ manifest, definitions: SHELL_DEFINITIONS, web: { activate: activateUpdates } }],
+			[{ manifest, definitions: SHELL_DEFINITIONS, web: { register: activateUpdates } }],
 			{ host: { desktop: true } },
 		);
 		try {
@@ -286,12 +286,12 @@ describe("update-ready notice on its own", () => {
 	it("opens the download itself where there is no settings page to open", async () => {
 		cleanup();
 		const host = await createPluginHost(
-			[{ manifest, definitions: SHELL_DEFINITIONS, web: { activate: activateUpdates } }],
+			[{ manifest, definitions: SHELL_DEFINITIONS, web: { register: activateUpdates } }],
 			{ host: { desktop: true } },
 		);
 		try {
 			const openExternal = vi.fn((_url: string) => true);
-			host.main.kernelSdk.domainObjects.provide(KernelOs, {
+			host.main.kernelSdk.domainObjects.provide(KernelOs, () => ({
 				initialState: {},
 				methods: {
 					openExternal: ({ url }) => openExternal(url),
@@ -299,7 +299,7 @@ describe("update-ready notice on its own", () => {
 					showLogs: () => ({ revealed: true }),
 					logFilePath: () => "/user-data/logs/main.log",
 				},
-			});
+			}));
 			provideUpdater(host.main, availableState, {});
 			host.renderSlot(SidebarNotice);
 

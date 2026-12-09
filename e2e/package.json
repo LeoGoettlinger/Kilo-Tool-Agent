@@ -17,12 +17,7 @@
 		"test:e2e:headed": "playwright test --config playwright.config.ts --headed",
 		"format": "oxfmt --no-error-on-unmatched-pattern .",
 		"lint": "oxlint .",
-		"lint:fix": "oxlint --fix .",
-		"check:code-quality": "playwright-utils-check-code-quality",
-		"check:code-quality:staged": "playwright-utils-check-code-quality --staged",
-		"quality:full": "playwright-utils-quality-full",
-		"quality:report": "playwright-utils-full-quality-report",
-		"precommit": "playwright-utils-precommit"
+		"lint:fix": "oxlint --fix ."
 	},
 	"lint-staged": {
 		"{fixtures,pages,scripts,specs,utils}/**/*.ts": [
@@ -35,9 +30,9 @@
 		]
 	},
 	"devDependencies": {
-		"@anaconda/playwright-utils": "2.1.0",
+		"@anaconda/playwright-utils": "workspace:*",
 		"@playwright/test": "catalog:",
-		"@types/node": "^26.0.0",
+		"@types/node": "^26.6.11",
 		"playwright": "catalog:",
 		"typescript": "catalog:"
 	},

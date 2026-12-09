@@ -21,7 +21,7 @@ async function boot(options: { withMain?: boolean } = {}) {
 				manifest,
 				definitions: BOARD_DEFINITIONS,
 				entry: definePlugin({
-					activate(sdk) {
+					register(sdk) {
 						let id = 0;
 						store = createBoardStore(sdk, () => `col-${++id}`);
 					},

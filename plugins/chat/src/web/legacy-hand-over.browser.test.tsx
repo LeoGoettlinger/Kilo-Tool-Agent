@@ -29,8 +29,8 @@ function memoryStorage(
 function autoApproveMain(fail = false) {
 	const setMode = vi.fn<(mode: ApprovalMode) => void>();
 	const entry = definePlugin({
-		activate(sdk) {
-			const provider = sdk.domainObjects.provide(AutoApprove, {
+		register(sdk) {
+			const provider = sdk.domainObjects.provide(AutoApprove, () => ({
 				initialState: { mode: "manual", holding: [] },
 				methods: {
 					setMode: ({ mode }) => {
@@ -39,7 +39,7 @@ function autoApproveMain(fail = false) {
 						provider.setState({ ...provider.state, mode });
 					},
 				},
-			});
+			}));
 		},
 	});
 	return { entry, setMode };
@@ -49,7 +49,7 @@ async function handOver(storage: Storage, options: { fail?: boolean } = {}) {
 	const autoApprove = autoApproveMain(options.fail);
 	const host = await renderInKernel(null, {
 		chatMain: autoApprove.entry,
-		chatWeb: definePlugin({ activate: (sdk) => handOverLegacyChoices(sdk, storage) }),
+		chatWeb: definePlugin({ register: (sdk) => handOverLegacyChoices(sdk, storage) }),
 		core: {
 			models: {
 				...TEST_MODELS,

@@ -55,7 +55,7 @@ describe("greetings", () => {
 				contributes: { extensions: { "kernel/telemetry-sink": [{ id: "sink" }] } },
 			},
 			main: definePlugin({
-				activate: (sdk) =>
+				register: (sdk) =>
 					void sdk.extensions.implement(KernelTelemetrySink, "sink", {
 						deliver: (envelope) => void delivered.push(envelope.name),
 					}),
@@ -66,10 +66,10 @@ describe("greetings", () => {
 			sink,
 		]);
 		hosts.push(host);
-		host.main.kernelSdk.domainObjects.provide(KernelDataCollection, {
+		host.main.kernelSdk.domainObjects.provide(KernelDataCollection, () => ({
 			initialState: { choice: true, allowed: true, installationId: "i", environment: "stable" },
 			methods: { setChoice: () => {} },
-		});
+		}));
 
 		await host.invoke(Greetings, "greet", { name: "Ada" });
 

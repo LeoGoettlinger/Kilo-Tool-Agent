@@ -45,14 +45,14 @@ export function GitDiffHeader({
 }: GitDiffHeaderProps) {
 	return (
 		<div className="flex h-10 shrink-0 items-center gap-2 px-2" data-qa-id="git-diff-header">
-			<div className="text-muted-foreground flex min-w-0 flex-1 items-center gap-2 text-xs">
+			<div className="text-muted-foreground flex min-w-0 flex-1 items-center gap-2 overflow-hidden text-xs">
 				{refreshError != null ? (
 					<Tooltip>
 						<TooltipTrigger
 							render={
 								<span
 									aria-label="Couldn't refresh changes"
-									className="text-warning inline-flex"
+									className="text-warning inline-flex shrink-0"
 									data-qa-id="git-diff-refresh-error"
 									role="img"
 									tabIndex={0}
@@ -67,7 +67,11 @@ export function GitDiffHeader({
 					</Tooltip>
 				) : null}
 				{fileCount > 0 ? (
-					<span data-qa-id="git-diff-stats">
+					<span
+						data-qa-id="git-diff-stats"
+						title={`${fileCount} ${fileCount === 1 ? "file" : "files"} (+${addedLines} −${deletedLines})`}
+						className="min-w-0 truncate tabular-nums"
+					>
 						<span>
 							{fileCount} {fileCount === 1 ? "file" : "files"}
 						</span>
@@ -75,48 +79,50 @@ export function GitDiffHeader({
 						<span className="text-destructive ml-1">−{deletedLines}</span>
 					</span>
 				) : (
-					<span>{loading ? "Loading changes…" : "Changes"}</span>
+					<span className="min-w-0 truncate">{loading ? "Loading changes…" : "Changes"}</span>
 				)}
-				{loading ? <Spinner className="size-3.5" data-qa-id="git-diff-loading" /> : null}
+				{loading ? <Spinner className="size-3.5 shrink-0" data-qa-id="git-diff-loading" /> : null}
 			</div>
-			<Tooltip>
-				<TooltipTrigger
-					render={
-						<Button
-							aria-label={collapseMode === "expanded" ? "Collapse all files" : "Expand all files"}
-							data-qa-id="git-diff-collapse-all"
-							onClick={onToggleCollapseMode}
-							size="icon-sm"
-							variant="ghost"
-						/>
-					}
-				>
-					{collapseMode === "expanded" ? <ListChevronsDownUpIcon /> : <ListChevronsUpDownIcon />}
-				</TooltipTrigger>
-				<TooltipContent side="bottom">
-					{collapseMode === "expanded" ? "Collapse all files" : "Expand all files"}
-				</TooltipContent>
-			</Tooltip>
-			<DiffSettingsMenu />
-			<Tooltip>
-				<TooltipTrigger
-					render={
-						<Button
-							aria-label={treeCollapsed ? "Show file tree" : "Hide file tree"}
-							aria-pressed={treeCollapsed}
-							data-qa-id="git-diff-tree-toggle"
-							onClick={onToggleTreeCollapsed}
-							size="icon-sm"
-							variant="ghost"
-						/>
-					}
-				>
-					{treeCollapsed ? <PanelRightOpenIcon /> : <PanelRightCloseIcon />}
-				</TooltipTrigger>
-				<TooltipContent side="bottom">
-					{treeCollapsed ? "Show file tree" : "Hide file tree"}
-				</TooltipContent>
-			</Tooltip>
+			<div className="flex shrink-0 items-center gap-1">
+				<Tooltip>
+					<TooltipTrigger
+						render={
+							<Button
+								aria-label={collapseMode === "expanded" ? "Collapse all files" : "Expand all files"}
+								data-qa-id="git-diff-collapse-all"
+								onClick={onToggleCollapseMode}
+								size="icon-sm"
+								variant="ghost"
+							/>
+						}
+					>
+						{collapseMode === "expanded" ? <ListChevronsDownUpIcon /> : <ListChevronsUpDownIcon />}
+					</TooltipTrigger>
+					<TooltipContent side="bottom">
+						{collapseMode === "expanded" ? "Collapse all files" : "Expand all files"}
+					</TooltipContent>
+				</Tooltip>
+				<DiffSettingsMenu />
+				<Tooltip>
+					<TooltipTrigger
+						render={
+							<Button
+								aria-label={treeCollapsed ? "Show file tree" : "Hide file tree"}
+								aria-pressed={treeCollapsed}
+								data-qa-id="git-diff-tree-toggle"
+								onClick={onToggleTreeCollapsed}
+								size="icon-sm"
+								variant="ghost"
+							/>
+						}
+					>
+						{treeCollapsed ? <PanelRightOpenIcon /> : <PanelRightCloseIcon />}
+					</TooltipTrigger>
+					<TooltipContent side="bottom">
+						{treeCollapsed ? "Show file tree" : "Hide file tree"}
+					</TooltipContent>
+				</Tooltip>
+			</div>
 		</div>
 	);
 }

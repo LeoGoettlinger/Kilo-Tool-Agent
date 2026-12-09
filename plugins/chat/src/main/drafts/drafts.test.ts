@@ -51,6 +51,29 @@ describe("composer drafts", () => {
 		expect(drafts.getState().drafts).toEqual({ wses_1: { text: "Keep" } });
 	});
 
+	it("keeps the New Session page's unsent text apart from work sessions and drops it when cleared", async () => {
+		const { chatSdk, kernel } = await bootChatMain({
+			workSessions: { workSessions: [workSession(), workSession({ id: "wses_2" })] },
+		});
+		const drafts = chatSdk.domainObjects.get(Drafts)!;
+
+		await drafts.methods.setText({ text: "Draft a new session" });
+		await drafts.methods.setText({ workSessionId: "wses_2", text: "Drop" });
+		expect(drafts.getState()).toEqual({
+			drafts: { wses_2: { text: "Drop" } },
+			newSession: "Draft a new session",
+		});
+
+		await kernel.kernelSdk.domainObjects
+			.get(WorkSessions)!
+			.methods.remove({ id: "wses_2", removeCopy: false });
+		await settle();
+		expect(drafts.getState()).toEqual({ drafts: {}, newSession: "Draft a new session" });
+
+		await drafts.methods.setText({ text: "" });
+		expect(drafts.getState()).toEqual({ drafts: {} });
+	});
+
 	it("is kept by kilo.chat alone", async () => {
 		const { as } = await bootChatMain();
 		const drafts = as("kilo.core").get(Drafts)!;

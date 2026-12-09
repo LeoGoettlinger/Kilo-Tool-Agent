@@ -22,31 +22,36 @@
 	},
 	"dependencies": {
 		"@kilo-desktop/kernel": "workspace:*",
-		"@kilocode/sdk": "7.8.27",
-		"@launchdarkly/node-client-sdk": "^4.4.4",
+		"@kilocode/sdk": "7.8.40",
+		"@launchdarkly/node-client-sdk": "^4.4.6",
 		"@modelcontextprotocol/server": "2.4.0",
 		"atomically": "catalog:",
 		"execa": "catalog:",
 		"jsonc-parser": "^3.3.1",
 		"lodash": "catalog:",
-		"zod": "catalog:"
+		"zod": "catalog:",
+		"imapflow": "2.12.2",
+		"mailparser": "3.15.0",
+		"nodemailer": "6.10.1"
 	},
 	"optionalDependencies": {
-		"@kilocode/cli-darwin-arm64": "7.8.27",
-		"@kilocode/cli-linux-arm64": "7.8.27",
-		"@kilocode/cli-linux-x64-baseline": "7.8.27",
-		"@kilocode/cli-windows-arm64": "7.8.27",
-		"@kilocode/cli-windows-x64-baseline": "7.8.27"
+		"@kilocode/cli-darwin-arm64": "7.8.40",
+		"@kilocode/cli-linux-arm64": "7.8.40",
+		"@kilocode/cli-linux-x64-baseline": "7.8.40",
+		"@kilocode/cli-windows-arm64": "7.8.40",
+		"@kilocode/cli-windows-x64-baseline": "7.8.40"
 	},
 	"devDependencies": {
 		"@modelcontextprotocol/client": "^2.0.0",
-		"@types/lodash": "^4.17.20",
-		"@types/node": "^26.0.0",
-		"@types/react": "^19.2.17",
+		"@types/lodash": "^4.17.28",
+		"@types/node": "^26.6.11",
+		"@types/react": "^19.3.3",
 		"@vitest/coverage-v8": "catalog:",
 		"tsx": "^4.23.15",
 		"typescript": "catalog:",
 		"vite": "catalog:",
-		"vitest": "catalog:"
+		"vitest": "catalog:",
+		"@types/mailparser": "3.9.0",
+		"@types/nodemailer": "8.0.2"
 	}
 }

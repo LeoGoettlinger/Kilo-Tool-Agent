@@ -173,37 +173,52 @@ unknown on an installed owner is an error.
 ## Lifecycle
 
 Each plugin has up to two entries: `main` (Electron main, one instance) and
-`web` (every window, including pop-outs). Each is a `definePlugin`:
+`web` (every window, including pop-outs). Both use `definePlugin` (see the
+[lifecycle diagram in `docs/plugin-architecture.md`](../plugin-architecture.md#lifecycle)):
 
 ```ts
 import { definePlugin, mainHost } from "@kilo-desktop/kernel";
 import { Todos } from "../contracts";
 
 export const todosMainEntry = definePlugin({
-	activate(sdk) {
-		const store = mainHost(sdk).storage.kv({ namespace: "todos", defaults: { items: [] } });
-		sdk.domainObjects.provide(Todos, {
-			initialState: store.snapshot(),
-			methods: {/* … */},
+	register(sdk) {
+		sdk.domainObjects.provide(Todos, (ctx) => {
+			const store = mainHost(ctx).storage.kv({ namespace: "todos", defaults: { items: [] } });
+			return {
+				initialState: store.snapshot(),
+				methods: {/* … */},
+			};
 		});
 	},
-	// deactivate() is optional: everything registered through `sdk` is removed for you.
+	async start(sdk) {
+		// Optional (main only): non-blocking async startup after environmentReady.
+	},
+	async stop() {
+		// Optional (main only): graceful teardown in reverse dependency order (3 s timeout).
+	},
 });
 ```
 
 1. **Discover.** The kernel reads every manifest and orders plugins from
    `requires`. No plugin code runs.
-2. **Activate (main).** `activate(sdk)` runs in dependency order. Keep it
-   fast: it is budgeted (a warning above 200 ms, failure and rollback at
-   10 s). Provide domain objects, bind contributions, subscribe to events.
-3. **Window shown.** Each window activates the web entries.
-4. **Services start.** Slow work — child processes, network, migrations —
-   is a `kernel/service` (daemon or task) the kernel starts after the
-   window shows, restarts on failure and stops at quit. Use
-   `startOn: "first-use"` for anything rarely needed.
-5. **Stop.** Services stop in reverse order, then plugins deactivate. All
-   registrations made through `sdk` are disposed automatically; add your own
-   cleanup with `sdk.onDispose(fn)`.
+2. **Register (main).** `register(sdk)` runs in dependency order before the
+   window opens. Keep it fast: it is budgeted (a warning above 200 ms, failure
+   and rollback at 10 s). Provide domain objects, bind contributions, register
+   commands.
+3. **Window shown.** Each window runs the web entries' `register(sdk)`.
+4. **Start (main).** Once `environmentReady` settles, main entries' optional
+   `start(sdk)` hooks and `startOn: "activation"` `kernel/service` daemons run
+   non-blockingly in parallel. Use `start()` for in-process async work
+   (watchers, local servers, disk sync, network) and `kernel/service` for
+   supervised child processes that need crash restarts or `startOn: "first-use"`.
+5. **Stop (main).** Supervised services stop in reverse order, then main
+   entries' optional `stop()` hooks are awaited in reverse plugin dependency
+   order (3 s per-plugin timeout, 10 s overall cap) while dependencies' domain
+   objects are still alive.
+6. **Unregister (automatic, no plugin hook).** Everything registered through
+   `sdk` is withdrawn, along with synchronous `sdk.onDispose(fn)` /
+   `ctx.onDispose(fn)` cleanups. `register` pairs with this automatic
+   unregister; `start` pairs with `stop`.
 
 Rules:
 

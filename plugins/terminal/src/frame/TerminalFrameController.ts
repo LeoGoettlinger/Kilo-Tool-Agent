@@ -3,6 +3,7 @@ import { FitAddon, Terminal, init } from "ghostty-web";
 import {
 	terminalFrameClearSchema,
 	terminalFrameConnectSchema,
+	terminalFramePingSchema,
 	type TerminalTheme,
 } from "../contracts/frame.js";
 import {
@@ -84,10 +85,7 @@ export class TerminalFrameController {
 		this.#elements.scrollbar.addEventListener("keydown", this.#onScrollbarKeyDown);
 		this.#window.addEventListener("message", this.#onParentMessage);
 		this.#window.addEventListener("pagehide", this.#onPageHide, { once: true });
-		this.#window.parent.postMessage(
-			{ type: "terminal:ready", protocolVersion: TERMINAL_PROTOCOL_VERSION },
-			this.#trustedParentOrigin,
-		);
+		this.#announceReady();
 	}
 
 	dispose(): void {
@@ -115,8 +113,19 @@ export class TerminalFrameController {
 
 	readonly #onPageHide = () => this.dispose();
 
+	#announceReady(): void {
+		this.#window.parent.postMessage(
+			{ type: "terminal:ready", protocolVersion: TERMINAL_PROTOCOL_VERSION },
+			this.#trustedParentOrigin,
+		);
+	}
+
 	readonly #onParentMessage = (event: MessageEvent<unknown>) => {
 		if (event.source !== this.#window.parent || event.origin !== this.#trustedParentOrigin) return;
+		if (terminalFramePingSchema.safeParse(event.data).success) {
+			if (!this.#connected) this.#announceReady();
+			return;
+		}
 		if (terminalFrameClearSchema.safeParse(event.data).success) {
 			if (this.#snapshotReceived) {
 				this.#send({ type: "clear", requestId: this.#window.crypto.randomUUID() });

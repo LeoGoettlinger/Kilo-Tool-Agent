@@ -76,11 +76,16 @@ describe("the composer's height", () => {
 		expect(inputBox().scrollHeight).toBeGreaterThan(inputBox().clientHeight);
 	});
 
-	it("keeps a new chat's composer at its compact cap, without a resize edge", async () => {
+	it("grows a new chat's composer up to its draft cap, then scrolls without a resize edge", async () => {
 		await renderChat();
 		await expect.element(input()).toBeVisible();
 
-		expect(getComputedStyle(inputBox()).maxHeight).toBe("128px");
+		await userEvent.fill(input(), longPrompt);
+
+		const cap = Math.min(window.innerHeight * 0.45, 384);
+		await expect.poll(() => inputBox().offsetHeight).toBeGreaterThan(128);
+		await expect.poll(() => Math.abs(inputBox().offsetHeight - cap)).toBeLessThanOrEqual(2);
+		expect(inputBox().scrollHeight).toBeGreaterThan(inputBox().clientHeight);
 		await expect.element(handle()).not.toBeInTheDocument();
 	});
 });

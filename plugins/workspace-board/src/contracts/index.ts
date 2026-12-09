@@ -77,6 +77,14 @@ export const Board = defineDomainObject({
 	},
 });
 
+/** This window's optimistic view of the workspace board. */
+export const BoardWindow = defineDomainObject({
+	id: "kilo.workspace-board/window",
+	home: "renderer",
+	description: "This window's optimistic view of the workspace board.",
+	state: z.object({ board: boardStateSchema, available: z.boolean() }),
+});
+
 export const BOARD_DEFINITIONS: PluginDefinitions = {
-	domainObjects: [Board],
+	domainObjects: [Board, BoardWindow],
 };

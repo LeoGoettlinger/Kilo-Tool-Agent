@@ -28,9 +28,9 @@ describe("renderer kernel with plugins turned off", () => {
 					manifest: {
 						contributes: { extensions: { [KernelCommand.id]: [{ id: "go", title: "Go" }] } },
 					},
-					entry: { activate: activateOff },
+					entry: { register: activateOff },
 				}),
-				testPlugin("acme.on", { entry: { activate: activateOn } }),
+				testPlugin("acme.on", { entry: { register: activateOn } }),
 			],
 		});
 

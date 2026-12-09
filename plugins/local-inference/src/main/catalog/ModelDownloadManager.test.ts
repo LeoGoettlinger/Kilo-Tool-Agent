@@ -20,7 +20,7 @@ const logger = {
 
 function artifact(
 	overrides: Partial<CatalogDownloadArtifact> = {},
-	bytes = Buffer.from("GGUF-model-data"),
+	bytes: Uint8Array = Buffer.from("GGUF-model-data"),
 ): CatalogDownloadArtifact {
 	return {
 		modelId: "catalog-model",
@@ -518,5 +518,107 @@ describe("ModelDownloadManager", () => {
 		await expect(manager.start(identity)).rejects.toThrow(
 			"Model downloads are unavailable while shutting down.",
 		);
+	});
+
+	describe("an artifact with extra files", () => {
+		const files = {
+			main: new Uint8Array(Buffer.from("GGUF-main-shard")),
+			shard: new Uint8Array(Buffer.from("GGUF-second-shard")),
+			draft: new Uint8Array(Buffer.from("GGUF-draft")),
+		};
+		const sha = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+		const multiFile = artifact(
+			{
+				source: "test/catalog",
+				fileName: "model-00001-of-00002.gguf",
+				files: [
+					{
+						role: "shard",
+						name: "model-00002-of-00002.gguf",
+						sizeBytes: files.shard.byteLength,
+						sha256: sha(files.shard),
+					},
+					{
+						role: "draft",
+						name: "draft.gguf",
+						sizeBytes: files.draft.byteLength,
+						sha256: sha(files.draft),
+					},
+				],
+			},
+			files.main,
+		);
+		const urls = (file?: { name: string }) =>
+			`https://download.example.test/${file?.name ?? "main"}`;
+		const bodies: Record<string, Uint8Array<ArrayBuffer>> = {
+			"https://download.example.test/main": files.main,
+			"https://download.example.test/model-00002-of-00002.gguf": files.shard,
+			"https://download.example.test/draft.gguf": files.draft,
+		};
+
+		it("downloads every file into one folder, keeping their names, and registers them", async () => {
+			const { manager, modelsDir, addModel } = await setup(
+				{
+					resolveDownloadUrl: async (_artifact, _signal, file) => urls(file),
+					fetch: async (url) => new Response(bodies[String(url)] ?? null),
+				},
+				[multiFile],
+			);
+
+			const started = await manager.start({
+				source: "test/catalog",
+				modelId: "catalog-model",
+				quantizationId: "catalog-model-q4",
+			});
+			expect(started.totalBytes).toBe(
+				files.main.byteLength + files.shard.byteLength + files.draft.byteLength,
+			);
+			await waitForStatus(manager, "completed");
+
+			const folder = path.join(
+				modelsDir,
+				`Catalog-Model_Q4_K_M_${artifactIdentitySuffix(multiFile)}`,
+			);
+			expect((await readdir(folder)).toSorted()).toEqual([
+				"draft.gguf",
+				"model-00001-of-00002.gguf",
+				"model-00002-of-00002.gguf",
+			]);
+			expect(addModel).toHaveBeenCalledWith(
+				expect.objectContaining({
+					path: path.join(folder, "model-00001-of-00002.gguf"),
+					catalog: expect.objectContaining({
+						source: "test/catalog",
+						files: [{ role: "draft", path: path.join(folder, "draft.gguf") }],
+					}),
+					sizeBytes: started.totalBytes,
+				}),
+			);
+		});
+
+		it("removes the whole folder when one file fails its integrity check", async () => {
+			const { manager, modelsDir, addModel } = await setup(
+				{
+					resolveDownloadUrl: async (_artifact, _signal, file) => urls(file),
+					fetch: async (url) =>
+						new Response(
+							String(url).endsWith("draft.gguf")
+								? Buffer.from("GGUF-tampered")
+								: (bodies[String(url)] ?? null),
+						),
+				},
+				[multiFile],
+			);
+
+			await manager.start({
+				source: "test/catalog",
+				modelId: "catalog-model",
+				quantizationId: "catalog-model-q4",
+			});
+			await waitForStatus(manager, "failed");
+
+			expect(await readdir(modelsDir)).toEqual([]);
+			expect(addModel).not.toHaveBeenCalled();
+		});
 	});
 });

@@ -1,8 +1,9 @@
 import { ChevronDownIcon } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { type ComponentProps, useState } from "react";
 
-import { useDomainObject } from "@kilo-desktop/kernel/web";
+import { useContextKey, useDomainObject } from "@kilo-desktop/kernel/web";
+import { Workspaces } from "@kilo-desktop/plugin-work-sessions/contracts";
 import { Button } from "@kilo-desktop/ui/components/button";
 import { ButtonGroup } from "@kilo-desktop/ui/components/button-group";
 import {
@@ -13,36 +14,56 @@ import {
 	DropdownMenuTrigger,
 } from "@kilo-desktop/ui/components/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@kilo-desktop/ui/components/tooltip";
+import {
+	fileManagerName,
+	revealInFileManagerLabel,
+} from "@kilo-desktop/ui/lib/reveal-in-file-manager";
 
 import { Documents } from "../../contracts/index.js";
-import { EXTERNAL_EDITORS, type ExternalEditorId } from "../../contracts/models.js";
+import type { ExternalEditorId } from "../../contracts/models.js";
+import { absoluteFilePath } from "../../contracts/panes.js";
 import { documentsUnavailable } from "../documents.js";
-import { EXTERNAL_EDITOR_ICONS } from "./ExternalEditorIcons.js";
+import {
+	externalEditorLabel,
+	externalEditorsQuery,
+	installedInOrder,
+} from "./external-editor-list.js";
+import { EXTERNAL_EDITOR_ICONS, fileManagerIcon } from "./ExternalEditorIcons.js";
 
 const PREFERRED_EXTERNAL_EDITOR_STORAGE_KEY = "files.preferredExternalEditor";
+
+/**
+ * The OS file manager as an "open in" target, listed after the editors as
+ * t3code does. Web-only: it reveals through kilo.work-sessions' workspaces
+ * rather than launching anything from kilo.files' main.
+ */
+export const FILE_MANAGER_TARGET = "file-manager";
+export type OpenTarget = ExternalEditorId | typeof FILE_MANAGER_TARGET;
+
+const isFileManager = (target: OpenTarget | null): target is typeof FILE_MANAGER_TARGET =>
+	target === FILE_MANAGER_TARGET;
 
 function errorMessage(error: unknown): string {
 	return error instanceof Error ? error.message : "The file operation failed.";
 }
 
-function preferredExternalEditor(
-	availableEditors: readonly ExternalEditorId[],
-): ExternalEditorId | null {
+function preferredOpenTarget(availableTargets: readonly OpenTarget[]): OpenTarget | null {
 	try {
 		const stored = localStorage.getItem(PREFERRED_EXTERNAL_EDITOR_STORAGE_KEY);
-		const storedEditor = EXTERNAL_EDITORS.find(({ id }) => id === stored)?.id;
-		if (storedEditor && availableEditors.includes(storedEditor)) return storedEditor;
+		const storedTarget = availableTargets.find((target) => target === stored);
+		if (storedTarget) return storedTarget;
 	} catch {
 		// An unavailable storage backend should not prevent launching an editor.
 	}
-	return EXTERNAL_EDITORS.find(({ id }) => availableEditors.includes(id))?.id ?? null;
+	return availableTargets[0] ?? null;
 }
 
 export interface ExternalEditorActionsModel {
-	readonly availableEditors: readonly ExternalEditorId[] | null;
-	readonly preferredEditor: ExternalEditorId | null;
+	/** Installed editors in `EXTERNAL_EDITORS` order, then the file manager when offered; null while loading. */
+	readonly availableTargets: readonly OpenTarget[] | null;
+	readonly preferredTarget: OpenTarget | null;
 	readonly error: string | null;
-	open(editor: ExternalEditorId): Promise<void>;
+	open(target: OpenTarget): Promise<void>;
 }
 
 export function useExternalEditorActions({
@@ -53,53 +74,89 @@ export function useExternalEditorActions({
 	readonly relativePath?: string | null;
 }): ExternalEditorActionsModel {
 	const documents = useDomainObject(Documents);
+	const workspaces = useDomainObject(Workspaces);
+	const desktop = useContextKey("kernel/desktop");
 	const [actionError, setActionError] = useState<string | null>(null);
-	const [preferredEditorOverride, setPreferredEditorOverride] = useState<ExternalEditorId | null>(
-		null,
-	);
+	const [preferredTargetOverride, setPreferredTargetOverride] = useState<OpenTarget | null>(null);
 	const editorsQuery = useQuery({
-		queryKey: ["kilo.files", "external-editors"],
-		queryFn: () => documents?.methods.listExternalEditors(undefined) ?? documentsUnavailable(),
+		...externalEditorsQuery(documents),
 		enabled: documents !== null,
-		staleTime: Number.POSITIVE_INFINITY,
-		gcTime: 5 * 60_000,
 	});
-	const availableEditors = editorsQuery.data?.editors ?? null;
-	const preferredEditor =
-		preferredEditorOverride ??
-		(availableEditors ? preferredExternalEditor(availableEditors) : null);
+	const offersFileManager = Boolean(desktop) && workspaces !== null;
+	const availableTargets: readonly OpenTarget[] | null = editorsQuery.data
+		? [
+				...installedInOrder(editorsQuery.data.editors),
+				...(offersFileManager ? [FILE_MANAGER_TARGET as OpenTarget] : []),
+			]
+		: null;
+	const preferredTarget =
+		preferredTargetOverride && availableTargets?.includes(preferredTargetOverride)
+			? preferredTargetOverride
+			: availableTargets
+				? preferredOpenTarget(availableTargets)
+				: null;
 	const error = actionError ?? (editorsQuery.error ? errorMessage(editorsQuery.error) : null);
 
-	const open = async (editor: ExternalEditorId) => {
+	const launch = async (target: OpenTarget, directory: string, path: string) => {
+		if (isFileManager(target)) {
+			if (!workspaces) throw new Error("Revealing files is unavailable.");
+			await workspaces.methods.revealInFileManager({ path: absoluteFilePath(directory, path) });
+			return;
+		}
+		if (!documents) documentsUnavailable();
+		await documents.methods.openExternalEditor({
+			workspaceDirectory: directory,
+			relativePath: path,
+			editor: target,
+		});
+	};
+
+	const open = async (target: OpenTarget) => {
 		if (!workspaceDirectory || !relativePath) return;
 		setActionError(null);
 		try {
-			if (!documents) documentsUnavailable();
-			await documents.methods.openExternalEditor({ workspaceDirectory, relativePath, editor });
+			await launch(target, workspaceDirectory, relativePath);
 			try {
-				localStorage.setItem(PREFERRED_EXTERNAL_EDITOR_STORAGE_KEY, editor);
+				localStorage.setItem(PREFERRED_EXTERNAL_EDITOR_STORAGE_KEY, target);
 			} catch {
 				// Launch success does not depend on remembering the preference.
 			}
-			setPreferredEditorOverride(editor);
+			setPreferredTargetOverride(target);
 		} catch (launchError) {
 			setActionError(errorMessage(launchError));
 		}
 	};
 
-	return { availableEditors, preferredEditor, error, open };
+	return { availableTargets, preferredTarget, error, open };
+}
+
+const FileManagerIcon = fileManagerIcon();
+
+function OpenTargetIcon({
+	target,
+	...props
+}: { readonly target: OpenTarget } & ComponentProps<typeof FileManagerIcon>) {
+	if (isFileManager(target)) return <FileManagerIcon data-editor-icon={target} {...props} />;
+	const EditorIcon = EXTERNAL_EDITOR_ICONS[target];
+	return <EditorIcon data-editor-icon={target} {...props} />;
+}
+
+function targetLabel(target: OpenTarget): string {
+	return isFileManager(target) ? fileManagerName() : externalEditorLabel(target);
+}
+
+function openLabelFor(target: OpenTarget | null): string {
+	if (!target) return "Open file in preferred editor";
+	if (isFileManager(target)) return revealInFileManagerLabel();
+	return `Open file in ${targetLabel(target)}`;
 }
 
 export function ExternalEditorActions({
-	model: { availableEditors, preferredEditor, open },
+	model: { availableTargets, preferredTarget, open },
 }: {
 	readonly model: ExternalEditorActionsModel;
 }) {
-	const PreferredEditorIcon = preferredEditor ? EXTERNAL_EDITOR_ICONS[preferredEditor] : null;
-	const openLabel = preferredEditor
-		? `Open file in ${EXTERNAL_EDITORS.find(({ id }) => id === preferredEditor)?.label ?? "preferred editor"}`
-		: "Open file in preferred editor";
-	const installedEditors = new Set(availableEditors);
+	const openLabel = openLabelFor(preferredTarget);
 
 	return (
 		<ButtonGroup aria-label="Open in external editor">
@@ -109,21 +166,17 @@ export function ExternalEditorActions({
 						<Button
 							aria-label={openLabel}
 							data-qa-id="files-open-external-editor"
-							disabled={!preferredEditor}
+							disabled={!preferredTarget}
 							onClick={() => {
-								if (preferredEditor) void open(preferredEditor);
+								if (preferredTarget) void open(preferredTarget);
 							}}
 							size="sm"
 							variant="outline"
 						/>
 					}
 				>
-					{PreferredEditorIcon ? (
-						<PreferredEditorIcon
-							aria-hidden="true"
-							data-editor-icon={preferredEditor ?? undefined}
-							data-icon="inline-start"
-						/>
+					{preferredTarget ? (
+						<OpenTargetIcon aria-hidden="true" data-icon="inline-start" target={preferredTarget} />
 					) : null}
 					<span className="sr-only">Open</span>
 				</TooltipTrigger>
@@ -135,7 +188,7 @@ export function ExternalEditorActions({
 						<Button
 							aria-label="Choose external editor"
 							data-qa-id="files-external-editor-menu"
-							disabled={availableEditors === null}
+							disabled={availableTargets === null}
 							size="icon-sm"
 							variant="outline"
 						/>
@@ -145,22 +198,19 @@ export function ExternalEditorActions({
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="end">
 					<DropdownMenuGroup>
-						{availableEditors?.length === 0 ? (
+						{availableTargets?.length === 0 ? (
 							<DropdownMenuItem disabled>No installed editors found</DropdownMenuItem>
 						) : null}
-						{EXTERNAL_EDITORS.filter(({ id }) => installedEditors.has(id)).map(({ id, label }) => {
-							const EditorIcon = EXTERNAL_EDITOR_ICONS[id];
-							return (
-								<DropdownMenuItem
-									key={id}
-									data-qa-id={`files-external-editor-${id}`}
-									onClick={() => void open(id)}
-								>
-									<EditorIcon aria-hidden="true" data-editor-icon={id} />
-									{label}
-								</DropdownMenuItem>
-							);
-						})}
+						{availableTargets?.map((target) => (
+							<DropdownMenuItem
+								key={target}
+								data-qa-id={`files-external-editor-${target}`}
+								onClick={() => void open(target)}
+							>
+								<OpenTargetIcon aria-hidden="true" target={target} />
+								{targetLabel(target)}
+							</DropdownMenuItem>
+						))}
 					</DropdownMenuGroup>
 				</DropdownMenuContent>
 			</DropdownMenu>

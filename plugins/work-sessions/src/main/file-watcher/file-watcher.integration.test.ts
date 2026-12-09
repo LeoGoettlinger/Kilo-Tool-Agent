@@ -27,10 +27,11 @@ afterEach(async () => {
 	await rm(root, { recursive: true, force: true });
 });
 
-async function boot() {
+async function boot(environmentReady?: Promise<unknown>) {
 	const booted = await bootWorkSessions({
 		storage: createMemoryStorage("/data/kilo.work-sessions"),
 		core: false,
+		...(environmentReady ? { environmentReady } : {}),
 		options: {
 			fileWatcher: () => ({
 				subscribeFn: (dir, onEvents, options) => parcelWatcher.subscribe(dir, onEvents, options),
@@ -47,11 +48,19 @@ async function boot() {
 }
 
 describe("workspace file watcher", () => {
-	it("watches every workspace folder once the window shows and reports changes", async () => {
+	it("watches every workspace folder once the window shows, without registering a kernel/service", async () => {
 		const app = path.join(root, "app");
 		await mkdir(app);
 		const booted = await boot();
 		await booted.workspaces.methods.create({ folders: [{ path: app, isPrimary: true }] });
+
+		await booted.kernel.flush();
+		expect(booted.files.getState().watched).toEqual([]);
+		expect(
+			booted.kernel.kernelSdk.domainObjects.get(KernelServices)!.getState().services[
+				"kilo.work-sessions/file-watcher"
+			],
+		).toBeUndefined();
 
 		await booted.kernel.windowShown();
 		await vi.waitFor(
@@ -70,11 +79,24 @@ describe("workspace file watcher", () => {
 				}),
 			{ timeout: 5_000 },
 		);
-		expect(
-			booted.kernel.kernelSdk.domainObjects.get(KernelServices)!.getState().services[
-				"kilo.work-sessions/file-watcher"
-			]?.status,
-		).toBe("ready");
+	});
+
+	it("stops cleanly when quit happens before windowShown or before environmentReady", async () => {
+		const app = path.join(root, "early-app");
+		await mkdir(app);
+
+		const beforeWindow = await boot();
+		await beforeWindow.workspaces.methods.create({ folders: [{ path: app, isPrimary: true }] });
+		await beforeWindow.kernel.flush();
+		await expect(beforeWindow.kernel.stop()).resolves.toBeUndefined();
+		expect(beforeWindow.files.getState().watched).toEqual([]);
+		kernel = undefined;
+
+		const beforeEnv = await boot(new Promise<void>(() => {}));
+		await beforeEnv.workspaces.methods.create({ folders: [{ path: app, isPrimary: true }] });
+		await expect(beforeEnv.kernel.stop()).resolves.toBeUndefined();
+		expect(beforeEnv.files.getState().watched).toEqual([]);
+		kernel = undefined;
 	});
 
 	it("follows workspaces being added, changed and removed", async () => {

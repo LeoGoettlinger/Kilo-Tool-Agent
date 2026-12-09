@@ -206,6 +206,29 @@ export const Dialog = defineExtensionPoint({
 	implementation: implementation<ComponentType<DialogProps>>("renderer"),
 });
 
+export interface TakeoverProps {
+	/** Closes the take-over. */
+	readonly close: () => void;
+	/** What the opener passed (`openTakeover`'s `input`). */
+	readonly input: unknown;
+}
+
+/**
+ * A full-window take-over (a reading mode, a presentation): shown over the
+ * whole frame — sidebar, top bar, main area, right sidebar and status bar —
+ * which stays mounted underneath, inert. One at a time, mounted only while
+ * open: open it with `kilo.shell/navigation`'s
+ * `openTakeover({ takeover: "<plugin>/<id>" })`. Unlike a dialog it is not
+ * modal, so the window's shortcuts keep working; it handles its own Escape.
+ */
+export const Takeover = defineExtensionPoint({
+	id: "kilo.shell/takeover",
+	kind: "additive",
+	description: "A full-window take-over of the frame, opened by key.",
+	metadata: z.object({ title: z.string().min(1) }),
+	implementation: implementation<ComponentType<TakeoverProps>>("renderer"),
+});
+
 // --- Settings ---
 
 export interface SettingsSectionImplementation {
@@ -247,6 +270,29 @@ export const SettingsSection = defineExtensionPoint({
 		category: z.string().default(SETTINGS_CATEGORY.general),
 	}),
 	implementation: implementation<SettingsSectionImplementation>("renderer"),
+});
+
+/**
+ * One searchable setting on a Settings page, so Settings search can find it
+ * and jump to its row. `section` names the page: a `kilo.shell/settings-section`
+ * contribution key, or a bare id for one of the contributing plugin's own
+ * sections. Its row marks itself with `useSettingsTarget(<contribution key>)`
+ * from `@kilo-desktop/ui/components/settings-page-header`. Settings that exist
+ * only at runtime (one per command, per provider) are added with
+ * `sdk.extensions.add`.
+ */
+export const Setting = defineExtensionPoint({
+	id: "kilo.shell/setting",
+	kind: "additive",
+	description: "A searchable setting on a Settings page.",
+	metadata: z.object({
+		title: z.string().min(1),
+		section: z.string().min(1),
+		/** Other words people may search for it by. */
+		keywords: z.array(z.string()).default([]),
+		/** Listed after primary settings, e.g. one per command on the Shortcuts page. */
+		secondary: z.boolean().default(false),
+	}),
 });
 
 /**
@@ -449,8 +495,10 @@ export const SHELL_EXTENSION_POINTS = [
 	TopBarAction,
 	RightSidebarPanel,
 	Dialog,
+	Takeover,
 	SettingsCategory,
 	SettingsSection,
+	Setting,
 	AiProviderPanel,
 	ShortcutsPanel,
 	AccountPanel,
